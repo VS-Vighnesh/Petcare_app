@@ -72,29 +72,45 @@ class _AddPetScreenState extends State<AddPetScreen> {
 
     setState(() => _loading = true);
 
-    // Upload image first if selected
-    String? photoUrl;
-    if (_imageFile != null) {
-      photoUrl = await _uploadImage();
+    try {
+      // Upload image first if selected
+      String? photoUrl;
+      if (_imageFile != null) {
+        photoUrl = await _uploadImage();
+      }
+
+      await _fs.addPet(PetModel(
+        id: '',
+        name: _nameCtrl.text.trim(),
+        species: _species!,
+        breed: _breedCtrl.text.trim(),
+        ownerId: widget.userId,
+        age: int.tryParse(_ageCtrl.text) ?? 0,
+        weight: double.tryParse(_wtCtrl.text) ?? 0,
+        photoUrl: photoUrl,
+      ));
+
+      setState(() => _loading = false);
+      if (!mounted) return;
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pet added successfully! 🎉'),
+          backgroundColor: Color(0xFF2D9E8A),
+        ),
+      );
+      Navigator.pop(context);
+    } catch (e) {
+      setState(() => _loading = false);
+      if (!mounted) return;
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error: ${e.toString()}'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
-
-    await _fs.addPet(PetModel(
-      id: '',
-      name: _nameCtrl.text.trim(),
-      species: _species!,
-      breed: _breedCtrl.text.trim(),
-      ownerId: widget.userId,
-      age: int.tryParse(_ageCtrl.text) ?? 0,
-      weight: double.tryParse(_wtCtrl.text) ?? 0,
-      photoUrl: photoUrl,
-    ));
-
-    setState(() => _loading = false);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Pet added successfully!')),
-    );
-    Navigator.pop(context);
   }
 
   @override
@@ -234,12 +250,12 @@ class _AddPetScreenState extends State<AddPetScreen> {
                       crossAxisAlignment:
                           CrossAxisAlignment.start,
                       children: [
-                    _label('Age'),
+                    _label('Age (years)'),
                     TextField(
                       controller: _ageCtrl,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                          hintText: 'e.g. 3 years'),
+                          hintText: '3'),
                     ),
                   ]),
                 ),
@@ -254,7 +270,7 @@ class _AddPetScreenState extends State<AddPetScreen> {
                       controller: _wtCtrl,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                          hintText: 'e.g. 30'),
+                          hintText: '30'),
                     ),
                   ]),
                 ),
@@ -274,8 +290,14 @@ class _AddPetScreenState extends State<AddPetScreen> {
                   ),
                   onPressed: _loading ? null : _addPet,
                   child: _loading
-                      ? const CircularProgressIndicator(
-                          color: Colors.white)
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2.5,
+                          ),
+                        )
                       : const Text('Add Pet',
                           style: TextStyle(
                               fontSize: 16,

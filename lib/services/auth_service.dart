@@ -28,12 +28,14 @@ class AuthService extends ChangeNotifier {
   }
 
   // ── REGISTER ───────────────────────────────────────────────────────────────
+  // FIXED: Added specialization parameter
   Future<bool> register({
     required String name,
     required String email,
     required String password,
     required String phone,
     required String role,
+    String? specialization, // NEW: Optional specialization for vets
   }) async {
     try {
       final cred = await _auth.createUserWithEmailAndPassword(
@@ -54,13 +56,13 @@ class AuthService extends ChangeNotifier {
           .doc(cred.user!.uid)
           .set(user.toMap());
 
-      // If registering as vet → also create vet profile
+      // FIXED: If registering as vet, create vet profile with correct specialization
       if (role == 'vet') {
         await _db.collection('vets').doc(cred.user!.uid).set({
           'name': name,
           'email': email.trim(),
-          'specialization': 'General Practice',
-          'isActive': true,
+          'specialization': specialization ?? 'General Practice', // Use provided specialization
+          'isActive': false, // Inactive until admin approves
         });
       }
 

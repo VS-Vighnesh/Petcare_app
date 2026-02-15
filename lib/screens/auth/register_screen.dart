@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/auth_service.dart';
-// REMOVED: Unused import 'login_screen.dart'
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -15,6 +14,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   String _role = 'pet_owner';
+  String? _vetSpecialization;
   bool _obscure = true;
   bool _loading = false;
 
@@ -27,6 +27,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
         const SnackBar(content: Text('Please fill all fields')));
       return;
     }
+    
+    // Check if vet selected specialization
+    if (_role == 'vet' && _vetSpecialization == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please select your specialization')));
+      return;
+    }
+    
     if (_passCtrl.text.length < 6) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -37,12 +45,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() => _loading = true);
     
     try {
+      // FIXED: Pass specialization to register method
       final ok = await context.read<AuthService>().register(
             name: _nameCtrl.text.trim(),
             email: _emailCtrl.text.trim(),
             password: _passCtrl.text,
             phone: _phoneCtrl.text.trim(),
             role: _role,
+            specialization: _vetSpecialization, // PASS specialization here
           );
       
       setState(() => _loading = false);
@@ -50,8 +60,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
       
       if (ok) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Account created! Please sign in. ✅')));
+          SnackBar(
+            content: Text(
+              _role == 'vet'
+                  ? 'Account created! Wait for admin approval to login. ✅'
+                  : 'Account created! Please sign in. ✅',
+            ),
+          ),
+        );
         Navigator.of(context).pop();
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -122,7 +138,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    // FIXED: Use Color.fromRGBO
                     color: const Color.fromRGBO(0, 0, 0, 0.1),
                     blurRadius: 10,
                     offset: const Offset(0, 4),
@@ -205,7 +220,91 @@ class _RegisterScreenState extends State<RegisterScreen> {
               decoration: const InputDecoration(
                   hintText: '+91 9876543210'),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 12),
+
+            // Vet Specialization (only shown for vet role)
+            if (_role == 'vet') ...[
+              _label('Specialization *'),
+              DropdownButtonFormField<String>(
+                value: _vetSpecialization,
+                decoration: InputDecoration(
+                  hintText: 'Select your specialization',
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'General Practice',
+                    child: Text('General Practice'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Surgery',
+                    child: Text('Surgery & Orthopedics'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Dermatology',
+                    child: Text('Dermatology'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Emergency Care',
+                    child: Text('Emergency Care'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Dental Care',
+                    child: Text('Dental Care'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Cardiology',
+                    child: Text('Cardiology'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Neurology',
+                    child: Text('Neurology'),
+                  ),
+                ],
+                onChanged: (value) {
+                  setState(() {
+                    _vetSpecialization = value;
+                  });
+                },
+              ),
+              const SizedBox(height: 8),
+              // Info message for vets
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: Colors.orange.shade200,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline,
+                      color: Colors.orange.shade700,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Your account will be activated by admin after verification',
+                        style: TextStyle(
+                          color: Colors.orange.shade900,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
 
             // Create Account Button
             SizedBox(
@@ -273,7 +372,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
     return Expanded(
       child: GestureDetector(
-        onTap: () => setState(() => _role = roleKey),
+        onTap: () => setState(() {
+          _role = roleKey;
+          // Reset specialization when role changes
+          if (roleKey != 'vet') {
+            _vetSpecialization = null;
+          }
+        }),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(

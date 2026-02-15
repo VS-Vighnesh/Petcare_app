@@ -423,78 +423,310 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     );
   }
 
+  // ── Reschedule bottom sheet ───────────────────────────────────────────────
+  void _showRescheduleSheet(AppointmentModel apt) {
+    DateTime? newDate;
+    String? newSlot;
+
+    const timeSlots = [
+      '9:00 AM', '9:30 AM', '10:00 AM', '10:30 AM',
+      '11:00 AM', '11:30 AM', '12:00 PM', '12:30 PM',
+      '1:00 PM',  '1:30 PM',  '2:00 PM',  '2:30 PM',
+      '3:00 PM',  '3:30 PM',  '4:00 PM',  '4:30 PM',
+      '5:00 PM',
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          return Container(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+              top: 20,
+              left: 20,
+              right: 20,
+            ),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Handle bar
+                Center(
+                  child: Container(
+                    width: 40, height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Title
+                Row(children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2D9E8A).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.edit_calendar,
+                        color: Color(0xFF2D9E8A), size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Column(crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    const Text('Reschedule Appointment',
+                        style: TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.bold)),
+                    Text('${apt.petName} • Dr. ${apt.vetName}',
+                        style: const TextStyle(
+                            color: Colors.grey, fontSize: 13)),
+                  ]),
+                ]),
+                const SizedBox(height: 20),
+
+                // Pick new date
+                const Text('New Date',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 14)),
+                const SizedBox(height: 8),
+                GestureDetector(
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: DateTime.now().add(const Duration(days: 1)),
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 90)),
+                      builder: (context, child) => Theme(
+                        data: Theme.of(context).copyWith(
+                          colorScheme: const ColorScheme.light(
+                              primary: Color(0xFF2D9E8A)),
+                        ),
+                        child: child!,
+                      ),
+                    );
+                    if (picked != null) {
+                      setSheetState(() => newDate = picked);
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF5F0E8),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: newDate != null
+                            ? const Color(0xFF2D9E8A)
+                            : Colors.grey.shade300,
+                      ),
+                    ),
+                    child: Row(children: [
+                      const Icon(Icons.calendar_today,
+                          color: Color(0xFF2D9E8A), size: 18),
+                      const SizedBox(width: 12),
+                      Text(
+                        newDate != null
+                            ? DateFormat('EEE, MMM d, yyyy').format(newDate!)
+                            : 'Select new date',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: newDate != null
+                              ? Colors.black87
+                              : Colors.grey,
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Pick new time slot
+                const Text('New Time Slot',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 14)),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: newSlot,
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: const Color(0xFFF5F0E8),
+                    hintText: 'Select time',
+                    prefixIcon: const Icon(Icons.access_time,
+                        color: Color(0xFF2D9E8A)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                          color: Color(0xFF2D9E8A), width: 2),
+                    ),
+                  ),
+                  items: timeSlots
+                      .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                      .toList(),
+                  onChanged: (v) => setSheetState(() => newSlot = v),
+                ),
+                const SizedBox(height: 24),
+
+                // Confirm button
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF2D9E8A),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: (newDate == null || newSlot == null)
+                        ? null
+                        : () async {
+                            Navigator.pop(ctx);
+                            try {
+                              await _fs.rescheduleAppointment(
+                                  apt.id, newDate!, newSlot!);
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                      'Appointment rescheduled! ✅ Awaiting vet approval.'),
+                                  backgroundColor: Color(0xFF2D9E8A),
+                                ),
+                              );
+                            } catch (e) {
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Error: $e')),
+                              );
+                            }
+                          },
+                    icon: const Icon(Icons.check_circle_outline),
+                    label: const Text('Confirm Reschedule',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _appointmentCard(AppointmentModel apt) {
     final bool isApproved = apt.status == 'approved';
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: Row(children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: (isApproved
-                      ? const Color(0xFF2D9E8A)
-                      : Colors.orange)
-                  .withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              isApproved ? Icons.check_circle : Icons.pending_actions,
-              color: isApproved
-                  ? const Color(0xFF2D9E8A)
-                  : Colors.orange,
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-              Text(apt.petName,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 15)),
-              const SizedBox(height: 2),
-              Text('${apt.visitType} • Dr. ${apt.vetName}',
-                  style: const TextStyle(
-                      color: Colors.grey, fontSize: 12)),
-              const SizedBox(height: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
               Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 8, vertical: 2),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: (isApproved
                           ? const Color(0xFF2D9E8A)
                           : Colors.orange)
                       .withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Text(
-                  isApproved ? '✅ Confirmed' : '⏳ Pending Approval',
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: isApproved
-                          ? const Color(0xFF2D9E8A)
-                          : Colors.orange),
+                child: Icon(
+                  isApproved ? Icons.check_circle : Icons.pending_actions,
+                  color: isApproved ? const Color(0xFF2D9E8A) : Colors.orange,
+                  size: 24,
                 ),
               ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(apt.petName,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 15)),
+                  const SizedBox(height: 2),
+                  Text('${apt.visitType} • Dr. ${apt.vetName}',
+                      style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: (isApproved
+                              ? const Color(0xFF2D9E8A)
+                              : Colors.orange)
+                          .withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      isApproved ? '✅ Confirmed' : '⏳ Pending Approval',
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: isApproved
+                              ? const Color(0xFF2D9E8A)
+                              : Colors.orange),
+                    ),
+                  ),
+                ]),
+              ),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(DateFormat('MMM d').format(apt.date),
+                    style: const TextStyle(
+                        color: Color(0xFF2D9E8A),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13)),
+                Text(apt.timeSlot,
+                    style: const TextStyle(
+                        color: Color(0xFF2D9E8A), fontSize: 12)),
+              ]),
             ]),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(DateFormat('MMM d').format(apt.date),
-                style: const TextStyle(
-                    color: Color(0xFF2D9E8A),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13)),
-            Text(apt.timeSlot,
-                style: const TextStyle(
-                    color: Color(0xFF2D9E8A), fontSize: 12)),
-          ]),
-        ]),
+
+            // Reschedule button — only for pending (upcoming) appointments
+            if (apt.status == 'upcoming') ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Color(0xFF2D9E8A)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                  ),
+                  onPressed: () => _showRescheduleSheet(apt),
+                  icon: const Icon(Icons.edit_calendar,
+                      size: 16, color: Color(0xFF2D9E8A)),
+                  label: const Text('Reschedule',
+                      style: TextStyle(
+                          color: Color(0xFF2D9E8A),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

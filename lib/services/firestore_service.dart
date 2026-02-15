@@ -118,6 +118,15 @@ class FirestoreService {
       .doc(appointmentId)
       .update({'status': 'rejected'});
 
+  // Reschedule — resets status to 'upcoming' so vet approves again
+  Future<void> rescheduleAppointment(
+      String appointmentId, DateTime newDate, String newTimeSlot) =>
+      _db.collection('appointments').doc(appointmentId).update({
+        'date': Timestamp.fromDate(newDate),
+        'timeSlot': newTimeSlot,
+        'status': 'upcoming', // back to pending so vet re-approves
+      });
+
   // ════════════════════════════════════════════════════════════════════════════
   // VETS
   // ════════════════════════════════════════════════════════════════════════════

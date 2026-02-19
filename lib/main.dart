@@ -10,11 +10,11 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
-  runApp(const PawCareApp());
+  runApp(const PawFriendApp());
 }
 
-class PawCareApp extends StatelessWidget {
-  const PawCareApp({super.key});
+class PawFriendApp extends StatelessWidget {
+  const PawFriendApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +23,7 @@ class PawCareApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AuthService()),
       ],
       child: MaterialApp(
-        title: 'PawCare',
+        title: 'Paw Friend',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(
@@ -67,7 +67,6 @@ class PawCareApp extends StatelessWidget {
             ),
           ),
         ),
-        // CHANGED: Start with SplashScreen instead of LoginScreen
         home: const SplashScreen(),
       ),
     );

@@ -355,7 +355,7 @@ class _VetAppointmentCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Row(children: [
-                  const Text('🐕', style: TextStyle(fontSize: 28)),
+                  const Text('🐈', style: TextStyle(fontSize: 28)),
                   const SizedBox(width: 10),
                   Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(apt.petName,

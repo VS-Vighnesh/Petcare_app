@@ -4,14 +4,16 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'firebase_options.dart';
 
-/// This script populates your Firebase with sample data
+/// Populates your Firebase with sample data for Paw Friend.
 /// Run with: flutter run lib/populate_sample_data.dart
-/// 
-/// This will create:
-/// - 5 vets
+///
+/// Creates:
+/// - 5 vets (cat specialists)
 /// - Time slots
-/// - Sample vaccines
+/// - 5 cat owners with cats
+/// - Sample vaccine alerts
 /// - Sample appointments
+/// - Sample cat marketplace listings
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,9 +30,7 @@ class PopulateSampleDataApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Populate Sample Data',
-      theme: ThemeData(
-        primarySwatch: Colors.green,
-      ),
+      theme: ThemeData(primarySwatch: Colors.green),
       home: const PopulateDataScreen(),
     );
   }
@@ -50,10 +50,8 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
   bool _isPopulating = false;
 
   void _log(String message) {
-    setState(() {
-      _logs.add(message);
-    });
-    print(message);
+    setState(() => _logs.add(message));
+    debugPrint(message);
   }
 
   Future<void> _populateData() async {
@@ -63,90 +61,70 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
     });
 
     try {
-      _log('🚀 Starting data population...');
+      _log('🚀 Starting Paw Friend data population...');
 
-      // Step 1: Add Time Slots
       await _addTimeSlots();
-
-      // Step 2: Add Vets
       final vetIds = await _addVets();
-
-      // Step 3: Create Sample Users and Pets
       final owners = await _createSampleOwners();
-
-      // Step 4: Add Sample Vaccines
       await _addSampleVaccines(owners);
-
-      // Step 5: Add Sample Appointments
       await _addSampleAppointments(owners, vetIds);
+      await _addSampleListings(owners);
 
       _log('\n✅ ALL DONE! Sample data populated successfully!');
-      _log('\n📝 You can now login with these accounts:');
-      _log('   Email: rahul@test.com | Password: password123');
-      _log('   Email: sneha@test.com | Password: password123');
-      _log('   Email: amit@test.com | Password: password123');
-      _log('   Email: pooja@test.com | Password: password123');
-      _log('   Email: karan@test.com | Password: password123');
-
+      _log('\n📝 Login accounts:');
+      _log('   rahul@test.com  | password123');
+      _log('   sneha@test.com  | password123');
+      _log('   amit@test.com   | password123');
+      _log('   pooja@test.com  | password123');
+      _log('   karan@test.com  | password123');
     } catch (e) {
       _log('❌ Error: $e');
     } finally {
-      setState(() {
-        _isPopulating = false;
-      });
+      setState(() => _isPopulating = false);
     }
   }
 
   Future<void> _addTimeSlots() async {
     _log('\n⏰ Adding time slots...');
-    
     await _db.collection('timeSlots').doc('global').set({
       'slots': [
-        '9:00 AM',
-        '10:00 AM',
-        '11:00 AM',
-        '12:00 PM',
-        '2:00 PM',
-        '3:00 PM',
-        '4:00 PM',
-        '5:00 PM',
+        '9:00 AM', '10:00 AM', '11:00 AM', '12:00 PM',
+        '2:00 PM', '3:00 PM', '4:00 PM', '5:00 PM',
       ],
     });
-    
     _log('✓ Added 8 time slots');
   }
 
   Future<List<String>> _addVets() async {
-    _log('\n👨‍⚕️ Adding vets...');
-    
+    _log('\n👨‍⚕️ Adding cat-specialist vets...');
     final vets = [
       {
         'name': 'Dr. Priya Sharma',
-        'email': 'priya.sharma@pawcare.com',
+        'email': 'priya.sharma@pawfriend.com',
         'specialization': 'General Practice',
         'isActive': true,
       },
       {
         'name': 'Dr. Rajesh Kumar',
-        'email': 'rajesh.kumar@pawcare.com',
+        'email': 'rajesh.kumar@pawfriend.com',
         'specialization': 'Surgery',
         'isActive': true,
       },
       {
         'name': 'Dr. Anjali Mehta',
-        'email': 'anjali.mehta@pawcare.com',
+        'email': 'anjali.mehta@pawfriend.com',
         'specialization': 'Dermatology',
         'isActive': true,
       },
       {
         'name': 'Dr. Vikram Singh',
-        'email': 'vikram.singh@pawcare.com',
+        'email': 'vikram.singh@pawfriend.com',
         'specialization': 'Emergency Care',
         'isActive': true,
       },
       {
         'name': 'Dr. Kavita Desai',
-        'email': 'kavita.desai@pawcare.com',
+        'email': 'kavita.desai@pawfriend.com',
         'specialization': 'Dental Care',
         'isActive': true,
       },
@@ -158,53 +136,78 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
       vetIds.add(doc.id);
       _log('✓ Added ${vet['name']}');
     }
-    
     return vetIds;
   }
 
   Future<List<Map<String, dynamic>>> _createSampleOwners() async {
-    _log('\n👥 Creating sample pet owners...');
-    
+    _log('\n👥 Creating sample cat owners...');
+
+    // All cats now — species hardcoded to Cat
     final owners = [
       {
         'name': 'Rahul Verma',
         'email': 'rahul@test.com',
         'phone': '+91 9876543210',
-        'pets': [
-          {'name': 'Bruno', 'species': 'Dog', 'breed': 'Golden Retriever', 'age': 3, 'weight': 30.0}
-        ]
+        'cats': [
+          {
+            'name': 'Luna',
+            'breed': 'Persian',
+            'age': 2,
+            'weight': 4.0,
+          }
+        ],
       },
       {
         'name': 'Sneha Patel',
         'email': 'sneha@test.com',
         'phone': '+91 9876543211',
-        'pets': [
-          {'name': 'Mittens', 'species': 'Cat', 'breed': 'Persian', 'age': 2, 'weight': 4.0}
-        ]
+        'cats': [
+          {
+            'name': 'Mittens',
+            'breed': 'Siamese',
+            'age': 3,
+            'weight': 3.5,
+          }
+        ],
       },
       {
         'name': 'Amit Joshi',
         'email': 'amit@test.com',
         'phone': '+91 9876543212',
-        'pets': [
-          {'name': 'Max', 'species': 'Dog', 'breed': 'Labrador', 'age': 5, 'weight': 35.0}
-        ]
+        'cats': [
+          {
+            'name': 'Shadow',
+            'breed': 'Maine Coon',
+            'age': 5,
+            'weight': 6.0,
+          }
+        ],
       },
       {
         'name': 'Pooja Reddy',
         'email': 'pooja@test.com',
         'phone': '+91 9876543213',
-        'pets': [
-          {'name': 'Whiskers', 'species': 'Cat', 'breed': 'Siamese', 'age': 1, 'weight': 3.0}
-        ]
+        'cats': [
+          {
+            'name': 'Whiskers',
+            'breed': 'Bengal',
+            'age': 1,
+            'weight': 3.0,
+          }
+        ],
       },
       {
         'name': 'Karan Khanna',
         'email': 'karan@test.com',
         'phone': '+91 9876543214',
-        'pets': [
-          {'name': 'Rocky', 'species': 'Dog', 'breed': 'German Shepherd', 'age': 4, 'weight': 40.0}
-        ]
+        'cats': [
+          {
+            'name': 'Mochi',
+            'breed': 'Scottish Fold',
+            'age': 4,
+            'weight': 4.5,
+          }
+        ],
       },
     ];
 
@@ -212,15 +215,12 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
 
     for (var owner in owners) {
       try {
-        // Create Firebase Auth user
         final userCredential = await _auth.createUserWithEmailAndPassword(
           email: owner['email'] as String,
           password: 'password123',
         );
-
         final uid = userCredential.user!.uid;
 
-        // Add user document
         await _db.collection('users').doc(uid).set({
           'uid': uid,
           'name': owner['name'],
@@ -229,77 +229,77 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
           'role': 'pet_owner',
         });
 
-        // Add pets
-        List<String> petIds = [];
-        for (var pet in owner['pets'] as List) {
-          final petDoc = await _db.collection('pets').add({
-            'name': pet['name'],
-            'species': pet['species'],
-            'breed': pet['breed'],
-            'age': pet['age'],
-            'weight': pet['weight'],
+        List<String> catIds = [];
+        for (var cat in owner['cats'] as List) {
+          final catDoc = await _db.collection('pets').add({
+            'name': cat['name'],
+            'species': 'Cat', // always Cat
+            'breed': cat['breed'],
+            'age': cat['age'],
+            'weight': cat['weight'],
             'ownerId': uid,
           });
-          petIds.add(petDoc.id);
+          catIds.add(catDoc.id);
         }
 
         createdOwners.add({
           'uid': uid,
           'name': owner['name'],
           'email': owner['email'],
-          'petIds': petIds,
-          'petNames': (owner['pets'] as List).map((p) => p['name']).toList(),
+          'petIds': catIds,
+          'petNames':
+              (owner['cats'] as List).map((c) => c['name']).toList(),
         });
 
-        _log('✓ Created ${owner['name']} with ${petIds.length} pet(s)');
+        _log('✓ Created ${owner['name']} with ${catIds.length} cat(s)');
       } catch (e) {
-        _log('⚠ ${owner['name']} might already exist, skipping...');
+        _log('⚠ ${owner['name']} may already exist, skipping...');
       }
     }
 
-    // Sign out after creating users
     await _auth.signOut();
-    
     return createdOwners;
   }
 
-  Future<void> _addSampleVaccines(List<Map<String, dynamic>> owners) async {
-    _log('\n💉 Adding sample vaccines...');
-    
+  Future<void> _addSampleVaccines(
+      List<Map<String, dynamic>> owners) async {
+    _log('\n💉 Adding sample vaccine alerts...');
+    final now = DateTime.now();
+
     for (var i = 0; i < owners.length && i < 3; i++) {
       final owner = owners[i];
       final petId = (owner['petIds'] as List<String>).first;
       final petName = (owner['petNames'] as List<String>).first;
-      
-      // Calculate due dates
-      final now = DateTime.now();
+
       DateTime dueDate;
+      String vaccineName;
       if (i == 0) {
         dueDate = now.subtract(const Duration(days: 2)); // Overdue
+        vaccineName = 'FVRCP Vaccine';
       } else if (i == 1) {
         dueDate = now.add(const Duration(days: 5)); // Due soon
+        vaccineName = 'Rabies Vaccine';
       } else {
         dueDate = now.add(const Duration(days: 30)); // Upcoming
+        vaccineName = 'FeLV Vaccine';
       }
 
       await _db.collection('vaccines').add({
         'petId': petId,
         'petName': petName,
         'ownerId': owner['uid'],
-        'vaccineName': i == 0 ? 'Rabies Vaccine' : i == 1 ? 'FVRCP Vaccine' : 'Distemper Vaccine',
+        'vaccineName': vaccineName,
         'dueDate': Timestamp.fromDate(dueDate),
       });
-      
-      _log('✓ Added vaccine for $petName');
+      _log('✓ Added $vaccineName for $petName');
     }
   }
 
-  Future<void> _addSampleAppointments(List<Map<String, dynamic>> owners, List<String> vetIds) async {
+  Future<void> _addSampleAppointments(List<Map<String, dynamic>> owners,
+      List<String> vetIds) async {
     _log('\n📅 Adding sample appointments...');
-    
     final now = DateTime.now();
-    
-    // Completed appointment
+
     if (owners.isNotEmpty) {
       final owner = owners[0];
       await _db.collection('appointments').add({
@@ -317,7 +317,6 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
       _log('✓ Added completed appointment');
     }
 
-    // Upcoming appointment
     if (owners.length > 1) {
       final owner = owners[1];
       await _db.collection('appointments').add({
@@ -335,7 +334,6 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
       _log('✓ Added upcoming appointment');
     }
 
-    // Another completed appointment
     if (owners.length > 2) {
       final owner = owners[2];
       await _db.collection('appointments').add({
@@ -354,11 +352,79 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
     }
   }
 
+  Future<void> _addSampleListings(
+      List<Map<String, dynamic>> owners) async {
+    _log('\n🐈 Adding sample cat marketplace listings...');
+    final now = DateTime.now();
+
+    final sampleListings = [
+      {
+        'catName': 'Bella',
+        'breed': 'Persian',
+        'age': 3,
+        'gender': 'Female',
+        'color': 'White',
+        'description':
+            'Sweet, calm Persian girl. Loves cuddles and sunbathing. Fully vaccinated.',
+        'price': 8000.0,
+        'isVaccinated': true,
+        'isNeutered': true,
+      },
+      {
+        'catName': 'Leo',
+        'breed': 'Bengal',
+        'age': 6,
+        'gender': 'Male',
+        'color': 'Brown Spotted Tabby',
+        'description':
+            'Playful Bengal boy with stunning markings. Very active and intelligent.',
+        'price': 15000.0,
+        'isVaccinated': true,
+        'isNeutered': false,
+      },
+      {
+        'catName': 'Nala',
+        'breed': 'Ragdoll',
+        'age': 4,
+        'gender': 'Female',
+        'color': 'Seal Bicolor',
+        'description':
+            'Gentle Ragdoll who goes limp when you hold her. Great with children.',
+        'price': 12000.0,
+        'isVaccinated': true,
+        'isNeutered': true,
+      },
+    ];
+
+    for (var i = 0; i < sampleListings.length && i < owners.length; i++) {
+      final listing = sampleListings[i];
+      final owner = owners[i];
+      await _db.collection('cat_listings').add({
+        'sellerId': owner['uid'],
+        'sellerName': owner['name'],
+        'catName': listing['catName'],
+        'breed': listing['breed'],
+        'age': listing['age'],
+        'gender': listing['gender'],
+        'color': listing['color'],
+        'description': listing['description'],
+        'price': listing['price'],
+        'photoUrl': '', // empty in sample data
+        'isVaccinated': listing['isVaccinated'],
+        'isNeutered': listing['isNeutered'],
+        'createdAt': Timestamp.fromDate(
+            now.subtract(Duration(days: i * 2))),
+        'isAvailable': true,
+      });
+      _log('✓ Added listing for ${listing['catName']} (${listing['breed']})');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Populate Sample Data'),
+        title: const Text('Paw Friend – Populate Sample Data'),
         backgroundColor: const Color(0xFF2D9E8A),
       ),
       body: Padding(
@@ -367,16 +433,17 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'This will add sample data to your Firebase:',
+              'This will add sample data to Firebase:',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            const Text('• 5 Veterinarians'),
-            const Text('• 5 Pet Owners (with login credentials)'),
-            const Text('• 5 Pets'),
+            const Text('• 5 Cat-specialist Vets'),
+            const Text('• 5 Cat Owners (with login credentials)'),
+            const Text('• 5 Cats (Persian, Siamese, Maine Coon, Bengal, Scottish Fold)'),
             const Text('• 8 Time Slots'),
-            const Text('• 3 Vaccine Alerts'),
+            const Text('• 3 Vaccine Alerts (overdue, due soon, upcoming)'),
             const Text('• 3 Appointments'),
+            const Text('• 3 Cat Marketplace Listings'),
             const SizedBox(height: 24),
             ElevatedButton(
               onPressed: _isPopulating ? null : _populateData,
@@ -386,13 +453,13 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
               ),
               child: _isPopulating
                   ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text('POPULATE DATA', style: TextStyle(fontSize: 16)),
+                  : const Text('POPULATE DATA',
+                      style: TextStyle(fontSize: 16)),
             ),
             const SizedBox(height: 24),
-            const Text(
-              'Log Output:',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-            ),
+            const Text('Log Output:',
+                style:
+                    TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Expanded(
               child: Container(
@@ -403,15 +470,11 @@ class _PopulateDataScreenState extends State<PopulateDataScreen> {
                 ),
                 child: ListView.builder(
                   itemCount: _logs.length,
-                  itemBuilder: (context, index) {
-                    return Text(
-                      _logs[index],
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                      ),
-                    );
-                  },
+                  itemBuilder: (context, index) => Text(
+                    _logs[index],
+                    style: const TextStyle(
+                        fontFamily: 'monospace', fontSize: 12),
+                  ),
                 ),
               ),
             ),

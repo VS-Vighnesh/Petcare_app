@@ -5,12 +5,13 @@ import '../models/appointment_model.dart';
 import '../models/vet_model.dart';
 import '../models/vaccine_model.dart';
 import '../models/user_model.dart';
+import '../models/cat_listing_model.dart';
 
 class FirestoreService {
   final _db = FirebaseFirestore.instance;
 
   // ════════════════════════════════════════════════════════════════════════════
-  // PETS
+  // CATS (PETS)
   // ════════════════════════════════════════════════════════════════════════════
 
   Future<void> addPet(PetModel pet) =>
@@ -32,9 +33,8 @@ class FirestoreService {
 
   // ════════════════════════════════════════════════════════════════════════════
   // APPOINTMENTS
-  // FIX: Removed all orderBy from compound where-queries.
-  //      Firestore requires composite indexes for where+orderBy combinations.
-  //      We sort in Dart instead — zero index needed, same result.
+  // NOTE: No orderBy on compound where-queries — sort in Dart to avoid
+  //       needing composite Firestore indexes.
   // ════════════════════════════════════════════════════════════════════════════
 
   Future<void> bookAppointment(AppointmentModel apt) =>
@@ -95,7 +95,7 @@ class FirestoreService {
             return list;
           });
 
-  // Owner: visit history (completed) — no orderBy+limit in Firestore
+  // Owner: visit history (completed)
   Future<List<AppointmentModel>> getHistoryForOwner(String ownerId) async {
     final s = await _db
         .collection('appointments')
@@ -120,11 +120,11 @@ class FirestoreService {
 
   // Reschedule — resets status to 'upcoming' so vet approves again
   Future<void> rescheduleAppointment(
-      String appointmentId, DateTime newDate, String newTimeSlot) =>
+          String appointmentId, DateTime newDate, String newTimeSlot) =>
       _db.collection('appointments').doc(appointmentId).update({
         'date': Timestamp.fromDate(newDate),
         'timeSlot': newTimeSlot,
-        'status': 'upcoming', // back to pending so vet re-approves
+        'status': 'upcoming',
       });
 
   // ════════════════════════════════════════════════════════════════════════════
@@ -188,23 +188,47 @@ class FirestoreService {
       final userData = UserModel.fromMap(userDoc.data()!);
 
       if (userData.role == 'pet_owner') {
+        // Delete cats
         final petsSnap = await _db
             .collection('pets')
             .where('ownerId', isEqualTo: userId)
             .get();
         for (var d in petsSnap.docs) await d.reference.delete();
 
+        // Delete appointments
         final aptsSnap = await _db
             .collection('appointments')
             .where('ownerId', isEqualTo: userId)
             .get();
         for (var d in aptsSnap.docs) await d.reference.delete();
 
+        // Delete vaccines
         final vacsSnap = await _db
             .collection('vaccines')
             .where('ownerId', isEqualTo: userId)
             .get();
         for (var d in vacsSnap.docs) await d.reference.delete();
+
+        // Delete cat marketplace listings
+        final listingsSnap = await _db
+            .collection('cat_listings')
+            .where('sellerId', isEqualTo: userId)
+            .get();
+        for (var d in listingsSnap.docs) await d.reference.delete();
+
+        // Delete purchase requests (as buyer)
+        final buyerReqSnap = await _db
+            .collection('cat_purchase_requests')
+            .where('buyerId', isEqualTo: userId)
+            .get();
+        for (var d in buyerReqSnap.docs) await d.reference.delete();
+
+        // Delete purchase requests (as seller)
+        final sellerReqSnap = await _db
+            .collection('cat_purchase_requests')
+            .where('sellerId', isEqualTo: userId)
+            .get();
+        for (var d in sellerReqSnap.docs) await d.reference.delete();
       } else if (userData.role == 'vet') {
         await _db.collection('vets').doc(userId).delete();
       }
@@ -235,8 +259,13 @@ class FirestoreService {
           .get();
       final petsSnap = await _db.collection('pets').get();
       final appointmentsSnap = await _db.collection('appointments').get();
+      final listingsSnap = await _db
+          .collection('cat_listings')
+          .where('isAvailable', isEqualTo: true)
+          .get();
+      final purchaseRequestsSnap =
+          await _db.collection('cat_purchase_requests').get();
 
-      // Count in Dart to avoid needing a single-field index on status
       final allApts = appointmentsSnap.docs
           .map((d) => d.data() as Map<String, dynamic>)
           .toList();
@@ -248,9 +277,11 @@ class FirestoreService {
         'petOwners': petOwners,
         'vets': vets,
         'activeVets': activeVetsSnap.docs.length,
-        'totalPets': petsSnap.docs.length,
+        'totalCats': petsSnap.docs.length,
         'totalAppointments': appointmentsSnap.docs.length,
         'upcomingAppointments': upcomingCount,
+        'activeListings': listingsSnap.docs.length,
+        'purchaseRequests': purchaseRequestsSnap.docs.length,
       };
     } catch (e) {
       debugPrint('Error getting platform stats: $e');
@@ -259,9 +290,11 @@ class FirestoreService {
         'petOwners': 0,
         'vets': 0,
         'activeVets': 0,
-        'totalPets': 0,
+        'totalCats': 0,
         'totalAppointments': 0,
         'upcomingAppointments': 0,
+        'activeListings': 0,
+        'purchaseRequests': 0,
       };
     }
   }
@@ -281,10 +314,7 @@ class FirestoreService {
     final slots = List<String>.from(doc.data()?['slots'] ?? []);
     if (!slots.contains(slot)) {
       slots.add(slot);
-      await _db
-          .collection('timeSlots')
-          .doc('global')
-          .set({'slots': slots});
+      await _db.collection('timeSlots').doc('global').set({'slots': slots});
     }
   }
 
@@ -292,10 +322,7 @@ class FirestoreService {
     final doc = await _db.collection('timeSlots').doc('global').get();
     final slots = List<String>.from(doc.data()?['slots'] ?? []);
     slots.remove(slot);
-    await _db
-        .collection('timeSlots')
-        .doc('global')
-        .set({'slots': slots});
+    await _db.collection('timeSlots').doc('global').set({'slots': slots});
   }
 
   // ════════════════════════════════════════════════════════════════════════════
@@ -304,6 +331,23 @@ class FirestoreService {
 
   Future<void> addDiagnosis(Map<String, dynamic> data) =>
       _db.collection('diagnoses').add(data);
+
+  Stream<List<Map<String, dynamic>>> getDiagnosesForPet(String petId) => _db
+      .collection('diagnoses')
+      .where('petId', isEqualTo: petId)
+      .snapshots()
+      .map((s) {
+        final list = s.docs
+            .map((d) => {'id': d.id, ...d.data() as Map<String, dynamic>})
+            .toList();
+        list.sort((a, b) {
+          final aTs = a['date'];
+          final bTs = b['date'];
+          if (aTs == null || bTs == null) return 0;
+          return (bTs as Timestamp).compareTo(aTs as Timestamp);
+        });
+        return list;
+      });
 
   // ════════════════════════════════════════════════════════════════════════════
   // PRESCRIPTIONS
@@ -314,8 +358,6 @@ class FirestoreService {
 
   // ════════════════════════════════════════════════════════════════════════════
   // VACCINES
-  // FIX 1: Query by ownerId directly — no petId join, no index needed
-  // FIX 2: Removed orderBy — sort in Dart
   // ════════════════════════════════════════════════════════════════════════════
 
   Stream<List<VaccineModel>> getVaccinesForOwner(String ownerId) => _db
@@ -328,7 +370,6 @@ class FirestoreService {
         return list;
       });
 
-  // Vet: recently sent vaccine alerts — no orderBy, sort in Dart
   Stream<List<VaccineModel>> getVaccinesSentByVet(String vetId) => _db
       .collection('vaccines')
       .where('sentBy', isEqualTo: vetId)
@@ -341,4 +382,94 @@ class FirestoreService {
 
   Future<void> addVaccine(Map<String, dynamic> data) =>
       _db.collection('vaccines').add(data);
+
+  // ════════════════════════════════════════════════════════════════════════════
+  // CAT MARKETPLACE — LISTINGS
+  // ════════════════════════════════════════════════════════════════════════════
+
+  /// All available listings, sorted by newest first (client-side sort)
+  Stream<List<CatListingModel>> getAvailableListings() => _db
+      .collection('cat_listings')
+      .where('isAvailable', isEqualTo: true)
+      .snapshots()
+      .map((s) {
+        final list = s.docs.map(CatListingModel.fromFirestore).toList();
+        list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        return list;
+      });
+
+  /// Listings posted by a specific seller
+  Stream<List<CatListingModel>> getListingsBySeller(String sellerId) => _db
+      .collection('cat_listings')
+      .where('sellerId', isEqualTo: sellerId)
+      .snapshots()
+      .map((s) {
+        final list = s.docs.map(CatListingModel.fromFirestore).toList();
+        list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        return list;
+      });
+
+  Future<void> addListing(CatListingModel listing) =>
+      _db.collection('cat_listings').add(listing.toMap());
+
+  Future<void> markListingSold(String listingId) => _db
+      .collection('cat_listings')
+      .doc(listingId)
+      .update({'isAvailable': false});
+
+  Future<void> deleteListing(String listingId) =>
+      _db.collection('cat_listings').doc(listingId).delete();
+
+  // ════════════════════════════════════════════════════════════════════════════
+  // CAT MARKETPLACE — PURCHASE REQUESTS
+  // ════════════════════════════════════════════════════════════════════════════
+
+  /// All purchase requests for a seller's listings
+  Stream<List<Map<String, dynamic>>> getPurchaseRequestsForSeller(
+          String sellerId) =>
+      _db
+          .collection('cat_purchase_requests')
+          .where('sellerId', isEqualTo: sellerId)
+          .snapshots()
+          .map((s) {
+            final list = s.docs
+                .map((d) =>
+                    {'id': d.id, ...d.data() as Map<String, dynamic>})
+                .toList();
+            list.sort((a, b) {
+              final aTs = a['submittedAt'] as Timestamp?;
+              final bTs = b['submittedAt'] as Timestamp?;
+              if (aTs == null || bTs == null) return 0;
+              return bTs.compareTo(aTs);
+            });
+            return list;
+          });
+
+  /// All purchase requests submitted by a buyer
+  Stream<List<Map<String, dynamic>>> getPurchaseRequestsByBuyer(
+          String buyerId) =>
+      _db
+          .collection('cat_purchase_requests')
+          .where('buyerId', isEqualTo: buyerId)
+          .snapshots()
+          .map((s) {
+            final list = s.docs
+                .map((d) =>
+                    {'id': d.id, ...d.data() as Map<String, dynamic>})
+                .toList();
+            list.sort((a, b) {
+              final aTs = a['submittedAt'] as Timestamp?;
+              final bTs = b['submittedAt'] as Timestamp?;
+              if (aTs == null || bTs == null) return 0;
+              return bTs.compareTo(aTs);
+            });
+            return list;
+          });
+
+  Future<void> updatePurchaseRequestStatus(
+          String requestId, String status) =>
+      _db
+          .collection('cat_purchase_requests')
+          .doc(requestId)
+          .update({'status': status});
 }

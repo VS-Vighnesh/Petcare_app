@@ -17,7 +17,6 @@ class _AddPetScreenState extends State<AddPetScreen> {
   final _breedCtrl = TextEditingController();
   final _ageCtrl = TextEditingController();
   final _wtCtrl = TextEditingController();
-  String? _species;
   bool _loading = false;
   File? _imageFile;
   final _fs = FirestoreService();
@@ -31,11 +30,8 @@ class _AddPetScreenState extends State<AddPetScreen> {
         maxHeight: 800,
         imageQuality: 85,
       );
-      
       if (pickedFile != null) {
-        setState(() {
-          _imageFile = File(pickedFile.path);
-        });
+        setState(() => _imageFile = File(pickedFile.path));
       }
     } catch (e) {
       if (!mounted) return;
@@ -47,14 +43,12 @@ class _AddPetScreenState extends State<AddPetScreen> {
 
   Future<String?> _uploadImage() async {
     if (_imageFile == null) return null;
-
     try {
-      final fileName = 'pets/${widget.userId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final fileName =
+          'pets/${widget.userId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
       final ref = FirebaseStorage.instance.ref().child(fileName);
-      
       await ref.putFile(_imageFile!);
-      final url = await ref.getDownloadURL();
-      return url;
+      return await ref.getDownloadURL();
     } catch (e) {
       debugPrint('Error uploading image: $e');
       return null;
@@ -62,40 +56,32 @@ class _AddPetScreenState extends State<AddPetScreen> {
   }
 
   Future<void> _addPet() async {
-    if (_nameCtrl.text.isEmpty || _species == null) {
+    if (_nameCtrl.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Name and species are required')),
+        const SnackBar(content: Text('Cat name is required')),
       );
       return;
     }
-
     setState(() => _loading = true);
-
     try {
-      // Upload image first if selected
       String? photoUrl;
       if (_imageFile != null) {
         photoUrl = await _uploadImage();
       }
-
       await _fs.addPet(PetModel(
         id: '',
         name: _nameCtrl.text.trim(),
-        species: _species!,
         breed: _breedCtrl.text.trim(),
         ownerId: widget.userId,
         age: int.tryParse(_ageCtrl.text) ?? 0,
         weight: double.tryParse(_wtCtrl.text) ?? 0,
         photoUrl: photoUrl,
       ));
-
       setState(() => _loading = false);
       if (!mounted) return;
-      
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Pet added successfully! 🎉'),
+          content: Text('Cat added successfully! 🎉'),
           backgroundColor: Color(0xFF2D9E8A),
         ),
       );
@@ -103,7 +89,6 @@ class _AddPetScreenState extends State<AddPetScreen> {
     } catch (e) {
       setState(() => _loading = false);
       if (!mounted) return;
-      
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Error: ${e.toString()}'),
@@ -132,26 +117,27 @@ class _AddPetScreenState extends State<AddPetScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Header
               Row(children: [
                 IconButton(
                   icon: const Icon(Icons.arrow_back),
                   onPressed: () => Navigator.pop(context),
                 ),
-                const Text('Add Pet',
-                    style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold)),
+                const Text(
+                  'Add Cat 🐈',
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                ),
               ]),
               const SizedBox(height: 20),
 
-              // Pet Photo with Upload
+              // Cat Photo Upload
               Center(
                 child: Column(children: [
                   GestureDetector(
                     onTap: _pickImage,
                     child: Container(
-                      width: 120,
-                      height: 120,
+                      width: 130,
+                      height: 130,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: Colors.white,
@@ -169,15 +155,23 @@ class _AddPetScreenState extends State<AddPetScreen> {
                       ),
                       child: _imageFile != null
                           ? ClipOval(
-                              child: Image.file(
-                                _imageFile!,
-                                fit: BoxFit.cover,
-                              ),
+                              child: Image.file(_imageFile!, fit: BoxFit.cover),
                             )
-                          : const Icon(
-                              Icons.add_photo_alternate,
-                              color: Color(0xFF2D9E8A),
-                              size: 48,
+                          : const Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text('🐈',
+                                    style: TextStyle(fontSize: 36)),
+                                SizedBox(height: 4),
+                                Text(
+                                  'Add Photo',
+                                  style: TextStyle(
+                                    color: Color(0xFF2D9E8A),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                     ),
                   ),
@@ -187,92 +181,86 @@ class _AddPetScreenState extends State<AddPetScreen> {
                     icon: const Icon(Icons.camera_alt,
                         size: 18, color: Color(0xFF2D9E8A)),
                     label: Text(
-                      _imageFile != null
-                          ? 'Change photo'
-                          : 'Add photo',
+                      _imageFile != null ? 'Change Photo' : 'Upload Cat Photo',
                       style: const TextStyle(
-                        color: Color(0xFF2D9E8A),
-                        fontWeight: FontWeight.w600,
-                      ),
+                          color: Color(0xFF2D9E8A),
+                          fontWeight: FontWeight.w600),
                     ),
                   ),
                 ]),
               ),
               const SizedBox(height: 24),
 
-              _label('Pet Name'),
+              // Cat Name
+              _label('Cat Name *'),
               TextField(
-                  controller: _nameCtrl,
-                  decoration: const InputDecoration(
-                      hintText: 'e.g. Buddy')),
+                controller: _nameCtrl,
+                decoration:
+                    const InputDecoration(hintText: 'e.g. Whiskers'),
+              ),
               const SizedBox(height: 14),
 
-              _label('Species'),
+              // Breed
+              _label('Breed'),
               DropdownButtonFormField<String>(
-                value: _species,
+                value: _breedCtrl.text.isEmpty ? null : _breedCtrl.text,
                 decoration: InputDecoration(
                   filled: true,
                   fillColor: Colors.white,
+                  hintText: 'Select breed',
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
                   ),
                 ),
-                hint: const Text('Select species'),
+                hint: const Text('Select cat breed'),
                 items: const [
-                  DropdownMenuItem(
-                      value: 'Dog',
-                      child: Text('Dog 🐕')),
-                  DropdownMenuItem(
-                      value: 'Cat',
-                      child: Text('Cat 🐈')),
-                  DropdownMenuItem(
-                      value: 'Bird',
-                      child: Text('Bird 🦜')),
-                  DropdownMenuItem(
-                      value: 'Other',
-                      child: Text('Other 🐾')),
+                  DropdownMenuItem(value: 'Persian', child: Text('Persian')),
+                  DropdownMenuItem(value: 'Siamese', child: Text('Siamese')),
+                  DropdownMenuItem(value: 'Maine Coon', child: Text('Maine Coon')),
+                  DropdownMenuItem(value: 'Bengal', child: Text('Bengal')),
+                  DropdownMenuItem(value: 'Ragdoll', child: Text('Ragdoll')),
+                  DropdownMenuItem(value: 'British Shorthair', child: Text('British Shorthair')),
+                  DropdownMenuItem(value: 'Sphynx', child: Text('Sphynx')),
+                  DropdownMenuItem(value: 'Scottish Fold', child: Text('Scottish Fold')),
+                  DropdownMenuItem(value: 'Abyssinian', child: Text('Abyssinian')),
+                  DropdownMenuItem(value: 'Russian Blue', child: Text('Russian Blue')),
+                  DropdownMenuItem(value: 'Mixed / Other', child: Text('Mixed / Other')),
                 ],
-                onChanged: (v) => setState(() => _species = v),
+                onChanged: (v) {
+                  if (v != null) _breedCtrl.text = v;
+                },
               ),
               const SizedBox(height: 14),
 
-              _label('Breed'),
-              TextField(
-                  controller: _breedCtrl,
-                  decoration: const InputDecoration(
-                      hintText: 'e.g. Golden Retriever')),
-              const SizedBox(height: 14),
-
+              // Age & Weight
               Row(children: [
                 Expanded(
                   child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
-                      children: [
-                    _label('Age (years)'),
-                    TextField(
-                      controller: _ageCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          hintText: '3'),
-                    ),
-                  ]),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Age (years)'),
+                      TextField(
+                        controller: _ageCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(hintText: '2'),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
-                      children: [
-                    _label('Weight (kg)'),
-                    TextField(
-                      controller: _wtCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          hintText: '30'),
-                    ),
-                  ]),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Weight (kg)'),
+                      TextField(
+                        controller: _wtCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(hintText: '4.5'),
+                      ),
+                    ],
+                  ),
                 ),
               ]),
               const SizedBox(height: 28),
@@ -285,8 +273,7 @@ class _AddPetScreenState extends State<AddPetScreen> {
                     backgroundColor: const Color(0xFF2D9E8A),
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
-                        borderRadius:
-                            BorderRadius.circular(14)),
+                        borderRadius: BorderRadius.circular(14)),
                   ),
                   onPressed: _loading ? null : _addPet,
                   child: _loading
@@ -294,14 +281,11 @@ class _AddPetScreenState extends State<AddPetScreen> {
                           width: 24,
                           height: 24,
                           child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2.5,
-                          ),
+                              color: Colors.white, strokeWidth: 2.5),
                         )
-                      : const Text('Add Pet',
+                      : const Text('Add Cat',
                           style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold)),
+                              fontSize: 16, fontWeight: FontWeight.bold)),
                 ),
               ),
             ],
@@ -314,7 +298,6 @@ class _AddPetScreenState extends State<AddPetScreen> {
   Widget _label(String text) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: Text(text,
-            style:
-                const TextStyle(fontWeight: FontWeight.w500)),
+            style: const TextStyle(fontWeight: FontWeight.w500)),
       );
 }

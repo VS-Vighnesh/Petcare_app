@@ -113,7 +113,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(width: 12),
                 const Text(
-                  'PawCare',
+                  'Paw Friend',
                   style: TextStyle(
                     fontSize: 28, fontWeight: FontWeight.bold),
                 ),

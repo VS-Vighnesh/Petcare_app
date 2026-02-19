@@ -12,6 +12,7 @@ import 'vaccine_alerts_screen.dart';
 import 'visit_history_screen.dart';
 import 'add_pet_screen.dart';
 import 'view_prescriptions_screen.dart';
+import '../marketplace/cat_marketplace_screen.dart';
 
 class OwnerDashboard extends StatefulWidget {
   final String userId;
@@ -56,7 +57,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         unselectedFontSize: 11,
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-          BottomNavigationBarItem(icon: Icon(Icons.pets), label: 'Pets'),
+          BottomNavigationBarItem(icon: Icon(Icons.pets), label: 'Cats'),
           BottomNavigationBarItem(
               icon: Icon(Icons.calendar_month), label: 'Book'),
           BottomNavigationBarItem(
@@ -96,6 +97,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                               color: Colors.white,
                               fontSize: 22,
                               fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 2),
+                      const Text('Paw Friend 🐾',
+                          style: TextStyle(
+                              color: Colors.white70, fontSize: 12)),
                     ],
                   ),
                   IconButton(
@@ -110,6 +115,84 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     },
                   ),
                 ],
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            // Cat Marketplace Banner
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: GestureDetector(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => CatMarketplaceScreen(
+                      userId: widget.userId,
+                      userName: widget.userName,
+                    ),
+                  ),
+                ),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF6B48FF), Color(0xFFB44FD8)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF6B48FF).withOpacity(0.3),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      const Text('🐈', style: TextStyle(fontSize: 40)),
+                      const SizedBox(width: 14),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Cat Marketplace',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Buy & sell cats • Verified listings',
+                              style: TextStyle(
+                                  color: Colors.white70, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.25),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Text(
+                          'Browse',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
 
@@ -138,7 +221,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     Expanded(
                       child: _quickActionCard(
                         icon: Icons.pets,
-                        label: 'Add Pet',
+                        label: 'Add Cat',
                         color: const Color(0xFFF5A623),
                         onTap: () => Navigator.push(
                           context,
@@ -182,13 +265,13 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
 
             const SizedBox(height: 24),
 
-            // My Pets Section
+            // My Cats Section
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('My Pets',
+                  const Text('My Cats 🐈',
                       style: TextStyle(
                           fontSize: 18, fontWeight: FontWeight.bold)),
                   TextButton(
@@ -219,9 +302,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     child: Center(
                       child: Column(
                         children: [
-                          const Icon(Icons.pets, size: 64, color: Colors.grey),
+                          const Text('🐈', style: TextStyle(fontSize: 64)),
                           const SizedBox(height: 12),
-                          const Text('No pets yet',
+                          const Text('No cats yet',
                               style: TextStyle(
                                   fontSize: 16, color: Colors.grey)),
                           const SizedBox(height: 8),
@@ -234,7 +317,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                               ),
                             ),
                             icon: const Icon(Icons.add),
-                            label: const Text('Add Your First Pet'),
+                            label: const Text('Add Your First Cat'),
                           ),
                         ],
                       ),
@@ -256,7 +339,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
 
             const SizedBox(height: 24),
 
-            // ── Upcoming Appointments (FIXED: shows both upcoming & approved) ──
+            // Upcoming Appointments
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
@@ -274,7 +357,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             ),
             const SizedBox(height: 8),
 
-            // FIXED: Uses service method that filters in Dart — no composite index needed
             StreamBuilder<List<AppointmentModel>>(
               stream: _fs.getActiveAppointmentsForOwner(widget.userId),
               builder: (context, snapshot) {
@@ -406,10 +488,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             backgroundColor: Colors.grey.shade200,
           )
         else
-          CircleAvatar(
+          const CircleAvatar(
             radius: 32,
-            backgroundColor: const Color(0xFF2D9E8A).withOpacity(0.1),
-            child: Text(pet.emoji, style: const TextStyle(fontSize: 32)),
+            backgroundColor: Color(0x1A2D9E8A),
+            child: Text('🐈', style: TextStyle(fontSize: 32)),
           ),
         const SizedBox(height: 8),
         Text(pet.name,
@@ -417,13 +499,14 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 fontWeight: FontWeight.bold, fontSize: 14),
             maxLines: 1,
             overflow: TextOverflow.ellipsis),
-        Text(pet.species,
-            style: const TextStyle(color: Colors.grey, fontSize: 12)),
+        Text(pet.breed,
+            style: const TextStyle(color: Colors.grey, fontSize: 12),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis),
       ]),
     );
   }
 
-  // ── Reschedule bottom sheet ───────────────────────────────────────────────
   void _showRescheduleSheet(AppointmentModel apt) {
     DateTime? newDate;
     String? newSlot;
@@ -457,7 +540,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Handle bar
                 Center(
                   child: Container(
                     width: 40, height: 4,
@@ -468,8 +550,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   ),
                 ),
                 const SizedBox(height: 16),
-
-                // Title
                 Row(children: [
                   Container(
                     padding: const EdgeInsets.all(8),
@@ -492,8 +572,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   ]),
                 ]),
                 const SizedBox(height: 20),
-
-                // Pick new date
                 const Text('New Date',
                     style: TextStyle(
                         fontWeight: FontWeight.w600, fontSize: 14)),
@@ -548,8 +626,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   ),
                 ),
                 const SizedBox(height: 16),
-
-                // Pick new time slot
                 const Text('New Time Slot',
                     style: TextStyle(
                         fontWeight: FontWeight.w600, fontSize: 14)),
@@ -570,11 +646,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: Colors.grey.shade300),
                     ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(
-                          color: Color(0xFF2D9E8A), width: 2),
-                    ),
                   ),
                   items: timeSlots
                       .map((s) => DropdownMenuItem(value: s, child: Text(s)))
@@ -582,8 +653,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   onChanged: (v) => setSheetState(() => newSlot = v),
                 ),
                 const SizedBox(height: 24),
-
-                // Confirm button
                 SizedBox(
                   width: double.infinity,
                   height: 52,
@@ -701,8 +770,6 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                         color: Color(0xFF2D9E8A), fontSize: 12)),
               ]),
             ]),
-
-            // Reschedule button — only for pending (upcoming) appointments
             if (apt.status == 'upcoming') ...[
               const SizedBox(height: 10),
               SizedBox(

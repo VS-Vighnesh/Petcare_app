@@ -3,7 +3,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 class PetModel {
   final String id;
   final String name;
-  final String species;
   final String breed;
   final String ownerId;
   final int age;
@@ -14,7 +13,6 @@ class PetModel {
   PetModel({
     required this.id,
     required this.name,
-    required this.species,
     required this.breed,
     required this.ownerId,
     required this.age,
@@ -23,25 +21,15 @@ class PetModel {
     this.lastVisit,
   });
 
-  String get emoji {
-    switch (species.toLowerCase()) {
-      case 'dog':
-        return '🐕';
-      case 'cat':
-        return '🐈';
-      case 'bird':
-        return '🦜';
-      default:
-        return '🐾';
-    }
-  }
+  // Always cat
+  String get species => 'Cat';
+  String get emoji => '🐈';
 
   factory PetModel.fromFirestore(DocumentSnapshot doc) {
     final d = doc.data() as Map<String, dynamic>;
     return PetModel(
       id: doc.id,
       name: d['name'] ?? '',
-      species: d['species'] ?? '',
       breed: d['breed'] ?? '',
       ownerId: d['ownerId'] ?? '',
       age: d['age'] ?? 0,
@@ -53,7 +41,7 @@ class PetModel {
 
   Map<String, dynamic> toMap() => {
         'name': name,
-        'species': species,
+        'species': 'Cat',
         'breed': breed,
         'ownerId': ownerId,
         'age': age,

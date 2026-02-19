@@ -123,7 +123,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
               ),
               const SizedBox(width: 12),
-              const Text('PawCare',
+              const Text('Paw Friend',
                   style: TextStyle(
                       fontSize: 28, fontWeight: FontWeight.bold)),
             ]),
@@ -163,7 +163,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            const Text('Join PawCare today! 🐾',
+            const Text('Join Paw Friend today! 🐾',
                 style: TextStyle(
                     fontSize: 15, color: Color(0xFF555555))),
             const SizedBox(height: 18),

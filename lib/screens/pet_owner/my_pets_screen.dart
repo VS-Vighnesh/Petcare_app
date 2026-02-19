@@ -24,10 +24,9 @@ class MyPetsScreen extends StatelessWidget {
                   icon: const Icon(Icons.arrow_back),
                   onPressed: () => Navigator.pop(context),
                 ),
-                const Text('My Pets',
+                const Text('My Cats 🐈',
                     style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold)),
+                        fontSize: 22, fontWeight: FontWeight.bold)),
               ]),
               const SizedBox(height: 10),
               Expanded(
@@ -42,25 +41,37 @@ class MyPetsScreen extends StatelessWidget {
                     return Column(children: [
                       Expanded(
                         child: pets.isEmpty
-                            ? const Center(
-                                child: Text(
-                                    'No pets yet. Add one!'))
+                            ? Center(
+                                child: Column(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.center,
+                                  children: [
+                                    const Text('🐈',
+                                        style: TextStyle(fontSize: 64)),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      'No cats yet. Add one!',
+                                      style: TextStyle(
+                                          fontSize: 18,
+                                          color: Colors.grey.shade600),
+                                    ),
+                                  ],
+                                ),
+                              )
                             : ListView.builder(
                                 itemCount: pets.length,
                                 itemBuilder: (_, i) {
                                   final p = pets[i];
                                   return Card(
-                                    margin: const EdgeInsets
-                                        .only(bottom: 10),
+                                    margin: const EdgeInsets.only(
+                                        bottom: 10),
                                     shape: RoundedRectangleBorder(
                                       borderRadius:
-                                          BorderRadius.circular(
-                                              14),
+                                          BorderRadius.circular(14),
                                     ),
                                     child: ListTile(
                                       contentPadding:
-                                          const EdgeInsets.all(
-                                              14),
+                                          const EdgeInsets.all(14),
                                       leading: p.photoUrl != null
                                           ? CircleAvatar(
                                               radius: 28,
@@ -68,52 +79,42 @@ class MyPetsScreen extends StatelessWidget {
                                                   NetworkImage(
                                                       p.photoUrl!),
                                               backgroundColor:
-                                                  Colors.grey
-                                                      .shade200,
+                                                  Colors.grey.shade200,
                                             )
                                           : CircleAvatar(
                                               radius: 28,
-                                              backgroundColor:
-                                                  const Color(
-                                                          0xFF2D9E8A)
-                                                      .withOpacity(
-                                                          0.1),
-                                              child: Text(p.emoji,
-                                                  style: const TextStyle(
-                                                      fontSize:
-                                                          28)),
+                                              backgroundColor: const Color(
+                                                      0xFF2D9E8A)
+                                                  .withOpacity(0.1),
+                                              child: const Text('🐈',
+                                                  style: TextStyle(
+                                                      fontSize: 28)),
                                             ),
                                       title: Text(p.name,
                                           style: const TextStyle(
                                               fontWeight:
-                                                  FontWeight
-                                                      .bold)),
+                                                  FontWeight.bold)),
                                       subtitle: Text(
                                           '${p.species} • ${p.breed}'),
                                       trailing: Column(
                                         mainAxisAlignment:
-                                            MainAxisAlignment
-                                                .center,
+                                            MainAxisAlignment.center,
                                         crossAxisAlignment:
-                                            CrossAxisAlignment
-                                                .end,
+                                            CrossAxisAlignment.end,
                                         children: [
-                                          Text(
-                                              'Age: ${p.age} yrs',
+                                          Text('Age: ${p.age} yrs',
                                               style: const TextStyle(
                                                   fontSize: 12)),
                                           Text(
                                               'Weight: ${p.weight} kg',
                                               style: const TextStyle(
                                                   fontSize: 12)),
-                                          if (p.lastVisit !=
-                                              null)
+                                          if (p.lastVisit != null)
                                             Text(
                                               'Last: ${DateFormat('MMM d, y').format(p.lastVisit!)}',
                                               style: const TextStyle(
                                                   fontSize: 11,
-                                                  color: Colors
-                                                      .grey),
+                                                  color: Colors.grey),
                                             ),
                                         ],
                                       ),
@@ -125,8 +126,7 @@ class MyPetsScreen extends StatelessWidget {
                       const SizedBox(height: 10),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor:
-                              const Color(0xFF2D9E8A),
+                          backgroundColor: const Color(0xFF2D9E8A),
                           foregroundColor: Colors.white,
                           minimumSize:
                               const Size(double.infinity, 52),
@@ -141,7 +141,7 @@ class MyPetsScreen extends StatelessWidget {
                                   AddPetScreen(userId: userId)),
                         ),
                         icon: const Icon(Icons.add),
-                        label: const Text('Add New Pet',
+                        label: const Text('Add New Cat',
                             style: TextStyle(fontSize: 16)),
                       ),
                     ]);

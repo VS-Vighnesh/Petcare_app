@@ -169,7 +169,7 @@ class _SplashScreenState extends State<SplashScreen>
               child: const Column(
                 children: [
                   Text(
-                    'PawCare',
+                    'Paw Friend',
                     style: TextStyle(
                       fontSize: 36,
                       fontWeight: FontWeight.bold,
@@ -179,7 +179,7 @@ class _SplashScreenState extends State<SplashScreen>
                   ),
                   SizedBox(height: 8),
                   Text(
-                    'Complete Pet Care Solution',
+                    "Your Cat's Best Friend",
                     style: TextStyle(
                       fontSize: 14,
                       color: Colors.grey,

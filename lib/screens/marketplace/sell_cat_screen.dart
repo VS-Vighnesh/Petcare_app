@@ -1,8 +1,11 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+
+// NOTE: Firebase Storage is not used — image is shown locally only (mock).
+// The photoUrl saved to Firestore is always '' (empty string).
+// This avoids the "Image upload failed" error on Spark plan.
 
 class SellCatScreen extends StatefulWidget {
   final String userId;
@@ -25,6 +28,8 @@ class _SellCatScreenState extends State<SellCatScreen> {
   bool _isVaccinated = false;
   bool _isNeutered = false;
   bool _loading = false;
+
+  // Image is picked and shown locally — never uploaded to storage
   File? _imageFile;
   final _picker = ImagePicker();
 
@@ -38,31 +43,12 @@ class _SellCatScreenState extends State<SellCatScreen> {
       );
       if (picked != null) setState(() => _imageFile = File(picked.path));
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error: $e')));
-    }
-  }
-
-  Future<String?> _uploadImage() async {
-    if (_imageFile == null) return null;
-    try {
-      final ref = FirebaseStorage.instance.ref().child(
-          'cat_listings/${widget.userId}_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await ref.putFile(_imageFile!);
-      return await ref.getDownloadURL();
-    } catch (e) {
-      debugPrint('Upload error: $e');
-      return null;
+      // Silently ignore — photo is optional
+      debugPrint('Image pick error: $e');
     }
   }
 
   Future<void> _submit() async {
-    if (_imageFile == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please add a photo of your cat')));
-      return;
-    }
     if (_catNameCtrl.text.isEmpty ||
         _breed == null ||
         _gender == null ||
@@ -74,11 +60,7 @@ class _SellCatScreenState extends State<SellCatScreen> {
 
     setState(() => _loading = true);
     try {
-      final photoUrl = await _uploadImage();
-      if (photoUrl == null) {
-        throw Exception('Image upload failed');
-      }
-
+      // photoUrl is always '' — no Firebase Storage needed
       await FirebaseFirestore.instance.collection('cat_listings').add({
         'sellerId': widget.userId,
         'sellerName': widget.userName,
@@ -89,7 +71,7 @@ class _SellCatScreenState extends State<SellCatScreen> {
         'color': _colorCtrl.text.trim(),
         'description': _descCtrl.text.trim(),
         'price': double.tryParse(_priceCtrl.text) ?? 0,
-        'photoUrl': photoUrl,
+        'photoUrl': '', // mock — no storage upload
         'isVaccinated': _isVaccinated,
         'isNeutered': _isNeutered,
         'createdAt': FieldValue.serverTimestamp(),
@@ -144,53 +126,75 @@ class _SellCatScreenState extends State<SellCatScreen> {
               ]),
               const SizedBox(height: 20),
 
-              // Photo Upload
-              Center(
-                child: GestureDetector(
-                  onTap: _pickImage,
-                  child: Container(
-                    width: double.infinity,
-                    height: 220,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: _imageFile != null
-                            ? const Color(0xFF2D9E8A)
-                            : Colors.grey.shade300,
-                        width: 2,
-                      ),
+              // ── Photo Upload (mock — local preview only) ────────────
+              GestureDetector(
+                onTap: _pickImage,
+                child: Container(
+                  width: double.infinity,
+                  height: 220,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: _imageFile != null
+                          ? const Color(0xFF2D9E8A)
+                          : Colors.grey.shade300,
+                      width: 2,
                     ),
-                    child: _imageFile != null
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
-                            child: Image.file(_imageFile!,
-                                fit: BoxFit.cover),
-                          )
-                        : Column(
-                            mainAxisAlignment:
-                                MainAxisAlignment.center,
-                            children: [
-                              const Text('🐈',
-                                  style: TextStyle(fontSize: 48)),
-                              const SizedBox(height: 12),
-                              const Text(
-                                'Tap to upload cat photo *',
-                                style: TextStyle(
-                                    color: Color(0xFF2D9E8A),
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 15),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Clear, well-lit photo recommended',
-                                style: TextStyle(
-                                    color: Colors.grey.shade500,
-                                    fontSize: 12),
-                              ),
-                            ],
-                          ),
                   ),
+                  child: _imageFile != null
+                      ? Stack(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: Image.file(_imageFile!,
+                                  width: double.infinity,
+                                  height: double.infinity,
+                                  fit: BoxFit.cover),
+                            ),
+                            // "Preview only" label
+                            Positioned(
+                              bottom: 10,
+                              left: 0,
+                              right: 0,
+                              child: Center(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black54,
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: const Text(
+                                    '📸 Preview only',
+                                    style: TextStyle(
+                                        color: Colors.white, fontSize: 12),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Text('🐈', style: TextStyle(fontSize: 48)),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'Tap to add cat photo (optional)',
+                              style: TextStyle(
+                                  color: Color(0xFF2D9E8A),
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 15),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Photo preview only — not uploaded',
+                              style: TextStyle(
+                                  color: Colors.grey.shade500, fontSize: 12),
+                            ),
+                          ],
+                        ),
                 ),
               ),
               if (_imageFile != null) ...[
@@ -219,33 +223,24 @@ class _SellCatScreenState extends State<SellCatScreen> {
                 decoration: _dropDeco(),
                 hint: const Text('Select breed'),
                 items: const [
-                  DropdownMenuItem(
-                      value: 'Persian', child: Text('Persian')),
-                  DropdownMenuItem(
-                      value: 'Siamese', child: Text('Siamese')),
+                  DropdownMenuItem(value: 'Persian', child: Text('Persian')),
+                  DropdownMenuItem(value: 'Siamese', child: Text('Siamese')),
                   DropdownMenuItem(
                       value: 'Maine Coon', child: Text('Maine Coon')),
-                  DropdownMenuItem(
-                      value: 'Bengal', child: Text('Bengal')),
-                  DropdownMenuItem(
-                      value: 'Ragdoll', child: Text('Ragdoll')),
+                  DropdownMenuItem(value: 'Bengal', child: Text('Bengal')),
+                  DropdownMenuItem(value: 'Ragdoll', child: Text('Ragdoll')),
                   DropdownMenuItem(
                       value: 'British Shorthair',
                       child: Text('British Shorthair')),
+                  DropdownMenuItem(value: 'Sphynx', child: Text('Sphynx')),
                   DropdownMenuItem(
-                      value: 'Sphynx', child: Text('Sphynx')),
+                      value: 'Scottish Fold', child: Text('Scottish Fold')),
                   DropdownMenuItem(
-                      value: 'Scottish Fold',
-                      child: Text('Scottish Fold')),
+                      value: 'Abyssinian', child: Text('Abyssinian')),
                   DropdownMenuItem(
-                      value: 'Abyssinian',
-                      child: Text('Abyssinian')),
+                      value: 'Russian Blue', child: Text('Russian Blue')),
                   DropdownMenuItem(
-                      value: 'Russian Blue',
-                      child: Text('Russian Blue')),
-                  DropdownMenuItem(
-                      value: 'Mixed / Other',
-                      child: Text('Mixed / Other')),
+                      value: 'Mixed / Other', child: Text('Mixed / Other')),
                 ],
                 onChanged: (v) => setState(() => _breed = v),
               ),
@@ -266,8 +261,7 @@ class _SellCatScreenState extends State<SellCatScreen> {
                           DropdownMenuItem(
                               value: 'Male', child: Text('Male')),
                           DropdownMenuItem(
-                              value: 'Female',
-                              child: Text('Female')),
+                              value: 'Female', child: Text('Female')),
                         ],
                         onChanged: (v) => setState(() => _gender = v),
                       ),
@@ -286,21 +280,20 @@ class _SellCatScreenState extends State<SellCatScreen> {
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                              color: Colors.grey.shade300),
+                          border:
+                              Border.all(color: Colors.grey.shade300),
                         ),
                         child: Row(
                           children: [
                             IconButton(
-                              icon: const Icon(Icons.remove,
-                                  size: 18),
+                              icon: const Icon(Icons.remove, size: 18),
                               onPressed: () {
-                                if (_ageMonths > 1)
+                                if (_ageMonths > 1) {
                                   setState(() => _ageMonths--);
+                                }
                               },
                               padding: EdgeInsets.zero,
-                              constraints:
-                                  const BoxConstraints(),
+                              constraints: const BoxConstraints(),
                             ),
                             Expanded(
                               child: Text(
@@ -312,13 +305,11 @@ class _SellCatScreenState extends State<SellCatScreen> {
                               ),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.add,
-                                  size: 18),
+                              icon: const Icon(Icons.add, size: 18),
                               onPressed: () =>
                                   setState(() => _ageMonths++),
                               padding: EdgeInsets.zero,
-                              constraints:
-                                  const BoxConstraints(),
+                              constraints: const BoxConstraints(),
                             ),
                           ],
                         ),
@@ -350,8 +341,7 @@ class _SellCatScreenState extends State<SellCatScreen> {
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide:
-                        BorderSide(color: Colors.grey.shade300),
+                    borderSide: BorderSide(color: Colors.grey.shade300),
                   ),
                 ),
               ),
@@ -364,7 +354,7 @@ class _SellCatScreenState extends State<SellCatScreen> {
                 maxLines: 4,
                 decoration: InputDecoration(
                   hintText:
-                      'Tell buyers about your cat\'s personality, habits, health history...',
+                      "Tell buyers about your cat's personality, habits, health history...",
                   filled: true,
                   fillColor: Colors.white,
                   border: OutlineInputBorder(
@@ -373,14 +363,13 @@ class _SellCatScreenState extends State<SellCatScreen> {
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide:
-                        BorderSide(color: Colors.grey.shade300),
+                    borderSide: BorderSide(color: Colors.grey.shade300),
                   ),
                 ),
               ),
               const SizedBox(height: 14),
 
-              // Checkboxes
+              // Health Status
               _label('Health Status'),
               _checkRow(
                 icon: Icons.vaccines,
@@ -416,8 +405,7 @@ class _SellCatScreenState extends State<SellCatScreen> {
                           width: 24,
                           height: 24,
                           child: CircularProgressIndicator(
-                              color: Colors.white,
-                              strokeWidth: 2.5))
+                              color: Colors.white, strokeWidth: 2.5))
                       : const Text('Post Listing',
                           style: TextStyle(
                               fontSize: 16,
@@ -434,8 +422,8 @@ class _SellCatScreenState extends State<SellCatScreen> {
 
   Widget _label(String t) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
-        child:
-            Text(t, style: const TextStyle(fontWeight: FontWeight.w500)),
+        child: Text(t,
+            style: const TextStyle(fontWeight: FontWeight.w500)),
       );
 
   Widget _field(TextEditingController ctrl, String hint) => TextField(
@@ -444,8 +432,9 @@ class _SellCatScreenState extends State<SellCatScreen> {
           hintText: hint,
           filled: true,
           fillColor: Colors.white,
-          border:
-              OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide(color: Colors.grey.shade300),
@@ -473,7 +462,8 @@ class _SellCatScreenState extends State<SellCatScreen> {
     required ValueChanged<bool?> onChanged,
   }) =>
       Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
@@ -484,7 +474,8 @@ class _SellCatScreenState extends State<SellCatScreen> {
           const SizedBox(width: 12),
           Expanded(
               child: Text(label,
-                  style: const TextStyle(fontWeight: FontWeight.w500))),
+                  style:
+                      const TextStyle(fontWeight: FontWeight.w500))),
           Checkbox(
             value: value,
             activeColor: const Color(0xFF2D9E8A),

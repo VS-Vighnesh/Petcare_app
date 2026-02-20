@@ -99,11 +99,14 @@ class _CatMarketplaceScreenState extends State<CatMarketplaceScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  // Filters
+
+                  // Breed filter chips
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(children: [
-                      _filterChip('All Breeds', _filterBreed == 'All',
+                      _filterChip(
+                          'All Breeds',
+                          _filterBreed == 'All',
                           () => setState(() => _filterBreed = 'All')),
                       ..._breeds.skip(1).map((b) => Padding(
                             padding: const EdgeInsets.only(left: 6),
@@ -116,17 +119,21 @@ class _CatMarketplaceScreenState extends State<CatMarketplaceScreen> {
                     ]),
                   ),
                   const SizedBox(height: 8),
+
+                  // Gender filter chips
                   Row(children: [
-                    _filterChip('All',
+                    _filterChip(
+                        'All',
                         _filterGender == 'All',
-                        () =>
-                            setState(() => _filterGender = 'All')),
+                        () => setState(() => _filterGender = 'All')),
                     const SizedBox(width: 6),
-                    _filterChip('Male', _filterGender == 'Male',
-                        () =>
-                            setState(() => _filterGender = 'Male')),
+                    _filterChip(
+                        'Male',
+                        _filterGender == 'Male',
+                        () => setState(() => _filterGender = 'Male')),
                     const SizedBox(width: 6),
-                    _filterChip('Female',
+                    _filterChip(
+                        'Female',
                         _filterGender == 'Female',
                         () => setState(
                             () => _filterGender = 'Female')),
@@ -138,47 +145,79 @@ class _CatMarketplaceScreenState extends State<CatMarketplaceScreen> {
             // Listings
             Expanded(
               child: StreamBuilder<QuerySnapshot>(
+                // FIX: No where/orderBy clauses at all — fetch the
+                // entire collection and do ALL filtering in memory.
+                // This avoids ALL Firestore index requirements.
                 stream: FirebaseFirestore.instance
                     .collection('cat_listings')
-                    .where('isAvailable', isEqualTo: true)
-                    .orderBy('createdAt', descending: true)
                     .snapshots(),
                 builder: (ctx, snap) {
-                  if (snap.connectionState ==
-                      ConnectionState.waiting) {
+                  // Show loader only on very first load
+                  if (snap.connectionState == ConnectionState.waiting &&
+                      !snap.hasData) {
                     return const Center(
                         child: CircularProgressIndicator());
                   }
-                  if (!snap.hasData || snap.data!.docs.isEmpty) {
-                    return _emptyState();
+
+                  if (snap.hasError) {
+                    return Center(
+                      child: Text('Error: ${snap.error}'),
+                    );
                   }
 
+                  if (!snap.hasData || snap.data!.docs.isEmpty) {
+                    return _emptyState('No cats listed yet',
+                        'Be the first to list a cat!');
+                  }
+
+                  // Parse ALL listings from Firestore
                   var listings = snap.data!.docs
-                      .map((d) =>
-                          CatListingModel.fromFirestore(d))
+                      .map((d) => CatListingModel.fromFirestore(d))
                       .toList();
 
-                  // Apply filters
+                  // Filter only available listings in memory
+                  listings = listings
+                      .where((l) => l.isAvailable)
+                      .toList();
+
+                  // Sort newest first in memory
+                  listings.sort(
+                      (a, b) => b.createdAt.compareTo(a.createdAt));
+
+                  // No listings available at all
+                  if (listings.isEmpty) {
+                    return _emptyState('No cats listed yet',
+                        'Be the first to list a cat!');
+                  }
+
+                  // Apply breed filter
+                  var filtered = listings;
                   if (_filterBreed != 'All') {
-                    listings = listings
+                    filtered = filtered
                         .where((l) => l.breed == _filterBreed)
                         .toList();
                   }
+
+                  // Apply gender filter
                   if (_filterGender != 'All') {
-                    listings = listings
+                    filtered = filtered
                         .where((l) => l.gender == _filterGender)
                         .toList();
                   }
 
-                  if (listings.isEmpty) {
-                    return _emptyState();
+                  // Filters returned nothing — show all available instead
+                  if (filtered.isEmpty) {
+                    return _emptyState(
+                      'No cats match your filters',
+                      'Try "All Breeds" or "All" gender to see listings',
+                    );
                   }
 
                   return ListView.builder(
                     padding: const EdgeInsets.all(16),
-                    itemCount: listings.length,
+                    itemCount: filtered.length,
                     itemBuilder: (_, i) =>
-                        _buildListingCard(listings[i], context),
+                        _buildListingCard(filtered[i], context),
                   );
                 },
               ),
@@ -201,7 +240,7 @@ class _CatMarketplaceScreenState extends State<CatMarketplaceScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Photo
+          // Photo area
           Stack(
             children: [
               ClipRRect(
@@ -278,7 +317,9 @@ class _CatMarketplaceScreenState extends State<CatMarketplaceScreen> {
                           fontWeight: FontWeight.bold),
                     ),
                     Text(
-                      listing.gender == 'Male' ? '♂ Male' : '♀ Female',
+                      listing.gender == 'Male'
+                          ? '♂ Male'
+                          : '♀ Female',
                       style: TextStyle(
                         color: listing.gender == 'Male'
                             ? Colors.blue
@@ -360,7 +401,7 @@ class _CatMarketplaceScreenState extends State<CatMarketplaceScreen> {
                             ),
                           ),
                         ),
-                        child: const Text('I\'m Interested',
+                        child: const Text("I'm Interested",
                             style: TextStyle(
                                 fontWeight: FontWeight.bold)),
                       ),
@@ -400,15 +441,17 @@ class _CatMarketplaceScreenState extends State<CatMarketplaceScreen> {
         ),
       );
 
-  Widget _filterChip(String label, bool selected, VoidCallback onTap) =>
+  Widget _filterChip(
+          String label, bool selected, VoidCallback onTap) =>
       GestureDetector(
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(
               horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            color:
-                selected ? Colors.white : Colors.white.withOpacity(0.2),
+            color: selected
+                ? Colors.white
+                : Colors.white.withOpacity(0.2),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
                 color: selected
@@ -430,22 +473,23 @@ class _CatMarketplaceScreenState extends State<CatMarketplaceScreen> {
         ),
       );
 
-  Widget _emptyState() => Center(
+  Widget _emptyState(String title, String subtitle) => Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const Text('🐈', style: TextStyle(fontSize: 64)),
             const SizedBox(height: 16),
             Text(
-              'No cats available right now',
+              title,
               style: TextStyle(
                   fontSize: 18, color: Colors.grey.shade600),
             ),
             const SizedBox(height: 8),
             Text(
-              'Be the first to list a cat!',
+              subtitle,
               style: TextStyle(
                   color: Colors.grey.shade500, fontSize: 14),
+              textAlign: TextAlign.center,
             ),
           ],
         ),

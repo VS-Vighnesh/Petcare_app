@@ -39,23 +39,38 @@ class _AdminPanelState extends State<AdminPanel> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      // ── CHANGED: PawCare → Paw Friend ──
+                      Row(
                         children: [
-                          Text(
-                            'Admin Panel',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(10),
                             ),
+                            child: const Text('🐾',
+                                style: TextStyle(fontSize: 20)),
                           ),
-                          Text(
-                            'PawCare',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          const SizedBox(width: 12),
+                          const Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Admin Panel',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              Text(
+                                'Paw Friend', // ← FIXED
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -548,7 +563,6 @@ class _AdminPanelState extends State<AdminPanel> {
             const SizedBox(width: 8),
             Column(
               children: [
-                // Deactivate Button
                 IconButton(
                   icon: const Icon(Icons.pause_circle, color: Colors.orange),
                   onPressed: () async {
@@ -571,7 +585,7 @@ class _AdminPanelState extends State<AdminPanel> {
                         ],
                       ),
                     );
-                    
+
                     if (confirm == true) {
                       await _fs.toggleVetStatus(vet.id, true);
                       if (!mounted) return;
@@ -584,7 +598,6 @@ class _AdminPanelState extends State<AdminPanel> {
                     }
                   },
                 ),
-                // Delete Button
                 IconButton(
                   icon: const Icon(Icons.delete, color: Colors.red),
                   onPressed: () => _confirmDeleteVet(vet),
@@ -644,7 +657,7 @@ class _AdminPanelState extends State<AdminPanel> {
   }
 
   // ═══════════════════════════════════════════════════════════════
-  // USERS TAB (Same as before)
+  // USERS TAB
   // ═══════════════════════════════════════════════════════════════
 
   Widget _buildUsersTab() {
@@ -667,7 +680,6 @@ class _AdminPanelState extends State<AdminPanel> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // Pet Owners
             Row(
               children: [
                 const Icon(Icons.pets, color: Color(0xFF2D9E8A)),
@@ -683,10 +695,9 @@ class _AdminPanelState extends State<AdminPanel> {
             ),
             const SizedBox(height: 12),
             ...petOwners.map((user) => _userCard(user, Colors.green)),
-            
+
             const SizedBox(height: 20),
-            
-            // Veterinarians
+
             Row(
               children: [
                 const Icon(Icons.medical_services, color: Color(0xFFF5A623)),
@@ -702,10 +713,9 @@ class _AdminPanelState extends State<AdminPanel> {
             ),
             const SizedBox(height: 12),
             ...vets.map((user) => _userCard(user, Colors.orange)),
-            
+
             const SizedBox(height: 20),
-            
-            // Admins
+
             Row(
               children: [
                 const Icon(Icons.shield, color: Color(0xFFE05252)),
@@ -780,7 +790,6 @@ class _AdminPanelState extends State<AdminPanel> {
                 ],
               ),
             ),
-            // Delete button (except for admins)
             if (user.role != 'admin')
               IconButton(
                 icon: const Icon(Icons.delete, color: Colors.red),
@@ -840,7 +849,7 @@ class _AdminPanelState extends State<AdminPanel> {
   }
 
   // ═══════════════════════════════════════════════════════════════
-  // STATS TAB (Same as before)
+  // STATS TAB
   // ═══════════════════════════════════════════════════════════════
 
   Widget _buildStatsTab() {
@@ -864,48 +873,26 @@ class _AdminPanelState extends State<AdminPanel> {
               ),
             ),
             const SizedBox(height: 16),
+            _statCard('Total Users', stats['totalUsers']?.toString() ?? '0',
+                Icons.people, Colors.blue),
+            _statCard('Pet Owners', stats['petOwners']?.toString() ?? '0',
+                Icons.pets, Colors.green),
+            _statCard('Veterinarians', stats['vets']?.toString() ?? '0',
+                Icons.medical_services, Colors.orange),
+            _statCard('Active Vets', stats['activeVets']?.toString() ?? '0',
+                Icons.check_circle, const Color(0xFF2D9E8A)),
+            _statCard('Total Pets', stats['totalPets']?.toString() ?? '0',
+                Icons.pets, Colors.purple),
             _statCard(
-              'Total Users',
-              stats['totalUsers']?.toString() ?? '0',
-              Icons.people,
-              Colors.blue,
-            ),
+                'Total Appointments',
+                stats['totalAppointments']?.toString() ?? '0',
+                Icons.calendar_today,
+                Colors.teal),
             _statCard(
-              'Pet Owners',
-              stats['petOwners']?.toString() ?? '0',
-              Icons.pets,
-              Colors.green,
-            ),
-            _statCard(
-              'Veterinarians',
-              stats['vets']?.toString() ?? '0',
-              Icons.medical_services,
-              Colors.orange,
-            ),
-            _statCard(
-              'Active Vets',
-              stats['activeVets']?.toString() ?? '0',
-              Icons.check_circle,
-              const Color(0xFF2D9E8A),
-            ),
-            _statCard(
-              'Total Pets',
-              stats['totalPets']?.toString() ?? '0',
-              Icons.pets,
-              Colors.purple,
-            ),
-            _statCard(
-              'Total Appointments',
-              stats['totalAppointments']?.toString() ?? '0',
-              Icons.calendar_today,
-              Colors.teal,
-            ),
-            _statCard(
-              'Upcoming Appointments',
-              stats['upcomingAppointments']?.toString() ?? '0',
-              Icons.upcoming,
-              Colors.indigo,
-            ),
+                'Upcoming Appointments',
+                stats['upcomingAppointments']?.toString() ?? '0',
+                Icons.upcoming,
+                Colors.indigo),
           ],
         );
       },

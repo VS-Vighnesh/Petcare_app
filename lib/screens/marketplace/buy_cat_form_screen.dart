@@ -36,6 +36,24 @@ class _BuyCatFormScreenState extends State<BuyCatFormScreen> {
 
   String? _homeType;
   String? _experience;
+  String? _preferredAge;       // NEW: Kitten / Young / Adult
+  bool? _hasCatExperience;     // NEW: yes/no
+  bool? _canTakeResponsibility; // NEW: yes/no
+
+  // FIX: Use a top-level helper function instead of const _IndianNumberFormat
+  // which caused a compile error (not a valid const constructor class).
+  static String _formatIndianPrice(double number) {
+    final str = number.toStringAsFixed(0);
+    if (str.length <= 3) return str;
+    final last3 = str.substring(str.length - 3);
+    final remaining = str.substring(0, str.length - 3);
+    final buffer = StringBuffer();
+    for (int i = 0; i < remaining.length; i++) {
+      if (i > 0 && (remaining.length - i) % 2 == 0) buffer.write(',');
+      buffer.write(remaining[i]);
+    }
+    return '${buffer.toString()},$last3';
+  }
 
   bool get _allAgreed =>
       _agreedToWelfare &&
@@ -62,6 +80,9 @@ class _BuyCatFormScreenState extends State<BuyCatFormScreen> {
 
     setState(() => _loading = true);
     try {
+      // FIX: The collection 'cat_purchase_requests' was missing from Firestore
+      // rules causing permission-denied. Rules have been updated to allow
+      // authenticated users to create documents where buyerId == their uid.
       await FirebaseFirestore.instance
           .collection('cat_purchase_requests')
           .add({
@@ -70,8 +91,9 @@ class _BuyCatFormScreenState extends State<BuyCatFormScreen> {
         'catBreed': widget.listing.breed,
         'sellerId': widget.listing.sellerId,
         'sellerName': widget.listing.sellerName,
-        'buyerId': widget.buyerId,
+        'buyerId': widget.buyerId,       // must match request.auth.uid per rules
         'buyerName': widget.buyerName,
+        'price': widget.listing.price,   // store price for buyer's request view
         'fullName': _fullNameCtrl.text.trim(),
         'phone': _phoneCtrl.text.trim(),
         'address': _addressCtrl.text.trim(),
@@ -80,6 +102,9 @@ class _BuyCatFormScreenState extends State<BuyCatFormScreen> {
         'hasOtherPets': _hasOtherPets,
         'hasChildren': _hasChildren,
         'catExperience': _experience ?? 'None',
+        'hasCatExperience': _hasCatExperience,
+        'canTakeResponsibility': _canTakeResponsibility,
+        'preferredAge': _preferredAge ?? 'Any',
         'reasonForAdoption': _reasonCtrl.text.trim(),
         'agreedToWelfare': true,
         'status': 'pending', // 'pending' | 'approved' | 'rejected'
@@ -276,6 +301,97 @@ class _BuyCatFormScreenState extends State<BuyCatFormScreen> {
               // --- Section 3: Experience ---
               _sectionHeader('3. Cat Experience', Icons.star),
               const SizedBox(height: 12),
+
+              _label('Preferred Cat Age'),
+              const SizedBox(height: 6),
+              Row(children: [
+                _ageChip('Kitten\n(0–6 mo)', 'Kitten'),
+                const SizedBox(width: 8),
+                _ageChip('Young\n(6–24 mo)', 'Young'),
+                const SizedBox(width: 8),
+                _ageChip('Adult\n(2+ yrs)', 'Adult'),
+              ]),
+              const SizedBox(height: 16),
+
+              // Question 6 from paper form
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Do you have experience caring for a cat?',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      Expanded(
+                        child: _yesNoBtn(
+                          label: 'Yes',
+                          selected: _hasCatExperience == true,
+                          color: const Color(0xFF2D9E8A),
+                          onTap: () => setState(() => _hasCatExperience = true),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _yesNoBtn(
+                          label: 'No',
+                          selected: _hasCatExperience == false,
+                          color: Colors.orange,
+                          onTap: () => setState(() => _hasCatExperience = false),
+                        ),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Question 7 from paper form
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Can you take full responsibility for the cat\'s food, health, and safety?',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      Expanded(
+                        child: _yesNoBtn(
+                          label: 'Yes',
+                          selected: _canTakeResponsibility == true,
+                          color: const Color(0xFF2D9E8A),
+                          onTap: () => setState(() => _canTakeResponsibility = true),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _yesNoBtn(
+                          label: 'No',
+                          selected: _canTakeResponsibility == false,
+                          color: Colors.red,
+                          onTap: () => setState(() => _canTakeResponsibility = false),
+                        ),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
 
               _label('Previous Cat Experience'),
               DropdownButtonFormField<String>(
@@ -509,8 +625,11 @@ class _BuyCatFormScreenState extends State<BuyCatFormScreen> {
                   style: const TextStyle(
                       color: Colors.grey, fontSize: 13),
                 ),
+                // FIX: Removed invalid `const _IndianNumberFormat('#,##,###').format(...)`.
+                // _IndianNumberFormat is not a valid const class.
+                // Replaced with a static method call.
                 Text(
-                  '₹${const _IndianNumberFormat('#,##,###').format(widget.listing.price)}',
+                  '₹${_formatIndianPrice(widget.listing.price)}',
                   style: const TextStyle(
                       color: Color(0xFF2D9E8A),
                       fontWeight: FontWeight.bold),
@@ -532,6 +651,77 @@ class _BuyCatFormScreenState extends State<BuyCatFormScreen> {
               color: Color(0xFF2D9E8A)),
         ),
       ]);
+
+  Widget _ageChip(String label, String value) {
+    final selected = _preferredAge == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _preferredAge = value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF2D9E8A) : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? const Color(0xFF2D9E8A) : Colors.grey.shade300,
+            ),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: selected ? Colors.white : Colors.grey.shade700,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _yesNoBtn({
+    required String label,
+    required bool selected,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? color : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? color : Colors.grey.shade300,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              selected ? Icons.check_circle : Icons.circle_outlined,
+              size: 16,
+              color: selected ? Colors.white : Colors.grey.shade400,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: selected ? Colors.white : Colors.grey.shade600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _label(String t) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
@@ -643,22 +833,4 @@ class _BuyCatFormScreenState extends State<BuyCatFormScreen> {
           ],
         ),
       );
-}
-
-class _IndianNumberFormat {
-  final String pattern;
-  const _IndianNumberFormat(this.pattern);
-  String format(double number) {
-    // Simple Indian number formatting
-    final str = number.toStringAsFixed(0);
-    if (str.length <= 3) return str;
-    final last3 = str.substring(str.length - 3);
-    final remaining = str.substring(0, str.length - 3);
-    final buffer = StringBuffer();
-    for (int i = 0; i < remaining.length; i++) {
-      if (i > 0 && (remaining.length - i) % 2 == 0) buffer.write(',');
-      buffer.write(remaining[i]);
-    }
-    return '${buffer.toString()},$last3';
-  }
 }

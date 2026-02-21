@@ -5,18 +5,22 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import '../../models/cat_listing_model.dart';
 
-/// MockPaymentScreen
-/// ─────────────────
-/// A fully visual demo payment screen for BSc project purposes.
-/// No real money is charged. Simulates a realistic payment flow:
-///   Card entry → Processing animation → Success/Failure screen
-/// All transactions are recorded in Firestore under 'transactions'.
+/// MockPaymentScreen — BUYER ONLY
+/// ────────────────────────────────
+/// Launched from MyRequestsScreen after the seller accepts a request.
+/// The buyer fills in card / UPI details and completes the mock payment.
+///
+/// On success:
+///  1. Creates a 'transactions' document
+///  2. Marks cat_listings as sold (isAvailable: false)
+///  3. Updates cat_purchase_requests status to 'paid'
 
 class MockPaymentScreen extends StatefulWidget {
   final CatListingModel listing;
   final String buyerId;
   final String buyerName;
   final String buyerPhone;
+  final String? purchaseRequestId; // links back to the request doc
 
   const MockPaymentScreen({
     super.key,
@@ -24,6 +28,7 @@ class MockPaymentScreen extends StatefulWidget {
     required this.buyerId,
     required this.buyerName,
     required this.buyerPhone,
+    this.purchaseRequestId,
   });
 
   @override
@@ -32,80 +37,66 @@ class MockPaymentScreen extends StatefulWidget {
 
 class _MockPaymentScreenState extends State<MockPaymentScreen>
     with TickerProviderStateMixin {
-  // ── Form Controllers ───────────────────────────────────────────
+  // Controllers
   final _cardNumberCtrl = TextEditingController();
-  final _cardNameCtrl = TextEditingController();
-  final _expiryCtrl = TextEditingController();
-  final _cvvCtrl = TextEditingController();
-  final _formKey = GlobalKey<FormState>();
+  final _cardNameCtrl   = TextEditingController();
+  final _expiryCtrl     = TextEditingController();
+  final _cvvCtrl        = TextEditingController();
+  final _upiCtrl        = TextEditingController();
+  final _formKey        = GlobalKey<FormState>();
 
-  // ── UI State ───────────────────────────────────────────────────
   bool _obscureCvv = true;
-  String _selectedPaymentMethod = 'card'; // 'card' | 'upi'
-  final _upiCtrl = TextEditingController();
+  String _method   = 'card'; // 'card' | 'upi'
+  _PayState _state = _PayState.form;
 
-  // ── Payment Flow State ─────────────────────────────────────────
-  _PaymentState _paymentState = _PaymentState.form;
-
-  // ── Animations ─────────────────────────────────────────────────
-  late AnimationController _cardFlipController;
-  late AnimationController _pulseController;
-  late AnimationController _successController;
-  late Animation<double> _cardFlip;
+  // Animations
+  late AnimationController _flipCtrl;
+  late AnimationController _pulseCtrl;
+  late AnimationController _resultCtrl;
+  late Animation<double> _flip;
   late Animation<double> _pulse;
-  late Animation<double> _successScale;
-  late Animation<double> _successFade;
-
-  bool _showingBack = false; // card flip state
+  late Animation<double> _resultScale;
+  late Animation<double> _resultFade;
+  bool _showingBack = false;
 
   @override
   void initState() {
     super.initState();
 
-    _cardFlipController = AnimationController(
-      duration: const Duration(milliseconds: 400),
-      vsync: this,
-    );
-    _cardFlip = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _cardFlipController, curve: Curves.easeInOut),
-    );
+    _flipCtrl = AnimationController(
+        duration: const Duration(milliseconds: 400), vsync: this);
+    _flip = Tween<double>(begin: 0, end: 1).animate(
+        CurvedAnimation(parent: _flipCtrl, curve: Curves.easeInOut));
 
-    _pulseController = AnimationController(
-      duration: const Duration(milliseconds: 900),
-      vsync: this,
-    )..repeat(reverse: true);
+    _pulseCtrl = AnimationController(
+        duration: const Duration(milliseconds: 900), vsync: this)
+      ..repeat(reverse: true);
     _pulse = Tween<double>(begin: 0.95, end: 1.05).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-    );
+        CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
 
-    _successController = AnimationController(
-      duration: const Duration(milliseconds: 700),
-      vsync: this,
-    );
-    _successScale = Tween<double>(begin: 0.4, end: 1.0).animate(
-      CurvedAnimation(parent: _successController, curve: Curves.elasticOut),
-    );
-    _successFade = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _successController, curve: Curves.easeIn),
-    );
+    _resultCtrl = AnimationController(
+        duration: const Duration(milliseconds: 700), vsync: this);
+    _resultScale = Tween<double>(begin: 0.4, end: 1.0).animate(
+        CurvedAnimation(parent: _resultCtrl, curve: Curves.elasticOut));
+    _resultFade = Tween<double>(begin: 0, end: 1).animate(
+        CurvedAnimation(parent: _resultCtrl, curve: Curves.easeIn));
 
-    // Flip card to back when CVV field is focused
     _cvvCtrl.addListener(() {
       if (_cvvCtrl.text.isNotEmpty && !_showingBack) {
         _showingBack = true;
-        _cardFlipController.forward();
+        _flipCtrl.forward();
       } else if (_cvvCtrl.text.isEmpty && _showingBack) {
         _showingBack = false;
-        _cardFlipController.reverse();
+        _flipCtrl.reverse();
       }
     });
   }
 
   @override
   void dispose() {
-    _cardFlipController.dispose();
-    _pulseController.dispose();
-    _successController.dispose();
+    _flipCtrl.dispose();
+    _pulseCtrl.dispose();
+    _resultCtrl.dispose();
     _cardNumberCtrl.dispose();
     _cardNameCtrl.dispose();
     _expiryCtrl.dispose();
@@ -114,181 +105,240 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
     super.dispose();
   }
 
-  // ── Format card number with spaces ────────────────────────────
-  String get _formattedCard {
-    final raw = _cardNumberCtrl.text.replaceAll(' ', '');
-    final buffer = StringBuffer();
-    for (int i = 0; i < raw.length && i < 16; i++) {
-      if (i > 0 && i % 4 == 0) buffer.write(' ');
-      buffer.write(raw[i]);
-    }
-    return buffer.toString();
-  }
-
+  // ── Card display helpers ─────────────────────────────────────
   String get _displayCard {
     final raw = _cardNumberCtrl.text.replaceAll(' ', '');
     if (raw.isEmpty) return '•••• •••• •••• ••••';
     final padded = raw.padRight(16, '•');
-    final buffer = StringBuffer();
+    final buf = StringBuffer();
     for (int i = 0; i < 16; i++) {
-      if (i > 0 && i % 4 == 0) buffer.write(' ');
-      buffer.write(padded[i]);
+      if (i > 0 && i % 4 == 0) buf.write(' ');
+      buf.write(padded[i]);
     }
-    return buffer.toString();
+    return buf.toString();
   }
 
-  // ── Detect card network from first digit ──────────────────────
   String get _cardNetwork {
-    final num = _cardNumberCtrl.text.replaceAll(' ', '');
-    if (num.startsWith('4')) return 'VISA';
-    if (num.startsWith('5')) return 'MASTERCARD';
-    if (num.startsWith('6')) return 'RUPAY';
-    if (num.startsWith('3')) return 'AMEX';
+    final n = _cardNumberCtrl.text.replaceAll(' ', '');
+    if (n.startsWith('4')) return 'VISA';
+    if (n.startsWith('5')) return 'MASTERCARD';
+    if (n.startsWith('6')) return 'RUPAY';
+    if (n.startsWith('3')) return 'AMEX';
     return '';
   }
 
-  Color get _cardNetworkColor {
+  Color get _networkColor {
     switch (_cardNetwork) {
-      case 'VISA': return const Color(0xFF1A1F71);
+      case 'VISA':       return const Color(0xFF1A1F71);
       case 'MASTERCARD': return const Color(0xFFEB001B);
-      case 'RUPAY': return const Color(0xFF097F3B);
-      default: return const Color(0xFF2D9E8A);
+      case 'RUPAY':      return const Color(0xFF097F3B);
+      default:           return const Color(0xFF2D9E8A);
     }
   }
 
-  // ── Process payment ───────────────────────────────────────────
-  Future<void> _processPayment() async {
-    if (_selectedPaymentMethod == 'card') {
+  // ── Process payment ──────────────────────────────────────────
+  Future<void> _pay() async {
+    if (_method == 'card') {
       if (!_formKey.currentState!.validate()) return;
     } else {
       if (_upiCtrl.text.isEmpty || !_upiCtrl.text.contains('@')) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please enter a valid UPI ID')),
-        );
+            const SnackBar(content: Text('Enter a valid UPI ID')));
         return;
       }
     }
 
-    setState(() => _paymentState = _PaymentState.processing);
-
-    // Simulate processing delay (2–3 seconds)
+    setState(() => _state = _PayState.processing);
     await Future.delayed(const Duration(seconds: 3));
 
+    // This is a MOCK payment — it always succeeds.
+    // Firestore writes are best-effort; failures are logged but do NOT
+    // cause the payment to show as failed.
+    final txnId = 'PF${DateTime.now().millisecondsSinceEpoch}';
+
+    final cardDigits = _cardNumberCtrl.text.replaceAll(' ', '');
+    final cardLast4 = cardDigits.length >= 4
+        ? cardDigits.substring(cardDigits.length - 4)
+        : '****';
+
+    // 1. Create transaction record (best-effort)
     try {
-      // Record transaction in Firestore
       await FirebaseFirestore.instance.collection('transactions').add({
-        'listingId': widget.listing.id,
-        'catName': widget.listing.catName,
-        'catBreed': widget.listing.breed,
-        'buyerId': widget.buyerId,
-        'buyerName': widget.buyerName,
-        'buyerPhone': widget.buyerPhone,
-        'sellerId': widget.listing.sellerId,
-        'sellerName': widget.listing.sellerName,
-        'amountRupees': widget.listing.price,
-        'paymentMethod': _selectedPaymentMethod,
-        // Store only last 4 digits for safety (even though it's mock)
-        'cardLast4': _selectedPaymentMethod == 'card'
-            ? _cardNumberCtrl.text.replaceAll(' ', '').length >= 4
-                ? _cardNumberCtrl.text
-                    .replaceAll(' ', '')
-                    .substring(_cardNumberCtrl.text.replaceAll(' ', '').length - 4)
-                : '****'
-            : null,
-        'upiId': _selectedPaymentMethod == 'upi' ? _upiCtrl.text.trim() : null,
-        'status': 'paid',
-        'transactionId': _generateTransactionId(),
-        'paidAt': FieldValue.serverTimestamp(),
-        'isDemo': true, // flag so everyone knows this is mock
+        'listingId':      widget.listing.id,
+        'catName':        widget.listing.catName,
+        'catBreed':       widget.listing.breed,
+        'buyerId':        widget.buyerId,
+        'buyerName':      widget.buyerName,
+        'buyerPhone':     widget.buyerPhone,
+        'sellerId':       widget.listing.sellerId,
+        'sellerName':     widget.listing.sellerName,
+        'amountRupees':   widget.listing.price,
+        'paymentMethod':  _method,
+        'cardLast4':      _method == 'card' ? cardLast4 : null,
+        'upiId':          _method == 'upi' ? _upiCtrl.text.trim() : null,
+        'status':         'paid',
+        'transactionId':  txnId,
+        'paidAt':         FieldValue.serverTimestamp(),
+        'isDemo':         true,
+        if (widget.purchaseRequestId != null)
+          'purchaseRequestId': widget.purchaseRequestId,
       });
-
-      // Mark the listing as sold
-      await FirebaseFirestore.instance
-          .collection('cat_listings')
-          .doc(widget.listing.id)
-          .update({
-        'isAvailable': false,
-        'soldTo': widget.buyerId,
-        'soldAt': FieldValue.serverTimestamp(),
-      });
-
-      setState(() => _paymentState = _PaymentState.success);
-      _successController.forward();
     } catch (e) {
-      setState(() => _paymentState = _PaymentState.failed);
-      _successController.forward();
+      debugPrint('[MockPayment] transaction write failed (non-fatal): $e');
+    }
+
+    // 2. Mark listing as sold (best-effort)
+    if (widget.listing.id.isNotEmpty) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('cat_listings')
+            .doc(widget.listing.id)
+            .update({
+          'isAvailable': false,
+          'soldTo':      widget.buyerId,
+          'soldAt':      FieldValue.serverTimestamp(),
+        });
+      } catch (e) {
+        debugPrint('[MockPayment] listing update failed (non-fatal): $e');
+      }
+    }
+
+    // 3. Mark the purchase request as paid — CRITICAL: retry once on failure
+    // This drives the buyer's StreamBuilder to flip from "Pay Now" → "Payment Complete"
+    // and the seller's tab to flip from "Waiting" → "Payment Received"
+    if (widget.purchaseRequestId != null &&
+        widget.purchaseRequestId!.isNotEmpty) {
+      bool requestUpdated = false;
+      for (int attempt = 0; attempt < 3; attempt++) {
+        try {
+          await FirebaseFirestore.instance
+              .collection('cat_purchase_requests')
+              .doc(widget.purchaseRequestId!)
+              .update({
+            'status':        'paid',
+            'transactionId': txnId,
+            'paidAt':        FieldValue.serverTimestamp(),
+          });
+          requestUpdated = true;
+          break;
+        } catch (e) {
+          debugPrint('[MockPayment] request update attempt $attempt failed: $e');
+          if (attempt < 2) await Future.delayed(const Duration(seconds: 1));
+        }
+      }
+      if (!requestUpdated) {
+        debugPrint('[MockPayment] WARNING: Could not update request status to paid after 3 attempts');
+      }
+    }
+
+    // 4. Save to buyer purchase history (best-effort)
+    try {
+      await FirebaseFirestore.instance.collection('purchase_history').add({
+        'userId':         widget.buyerId,
+        'role':           'buyer',
+        'listingId':      widget.listing.id,
+        'catName':        widget.listing.catName,
+        'catBreed':       widget.listing.breed,
+        'catGender':      widget.listing.gender,
+        'price':          widget.listing.price,
+        'sellerId':       widget.listing.sellerId,
+        'sellerName':     widget.listing.sellerName,
+        'paymentMethod':  _method,
+        'transactionId':  txnId,
+        'completedAt':    FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      debugPrint('[MockPayment] buyer history write failed (non-fatal): $e');
+    }
+
+    // 5. Save to seller sale history (best-effort)
+    try {
+      await FirebaseFirestore.instance.collection('purchase_history').add({
+        'userId':         widget.listing.sellerId,
+        'role':           'seller',
+        'listingId':      widget.listing.id,
+        'catName':        widget.listing.catName,
+        'catBreed':       widget.listing.breed,
+        'catGender':      widget.listing.gender,
+        'price':          widget.listing.price,
+        'buyerId':        widget.buyerId,
+        'buyerName':      widget.buyerName,
+        'paymentMethod':  _method,
+        'transactionId':  txnId,
+        'completedAt':    FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      debugPrint('[MockPayment] seller history write failed (non-fatal): $e');
+    }
+
+    // Always show success for a mock payment
+    if (mounted) {
+      setState(() => _state = _PayState.success);
+      _resultCtrl.forward();
     }
   }
 
-  String _generateTransactionId() {
-    final now = DateTime.now();
-    return 'PF${now.millisecondsSinceEpoch}';
-  }
-
+  // ── Build ────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF0F4F3),
       body: SafeArea(
-        child: switch (_paymentState) {
-          _PaymentState.form     => _buildForm(),
-          _PaymentState.processing => _buildProcessing(),
-          _PaymentState.success  => _buildSuccess(),
-          _PaymentState.failed   => _buildFailed(),
+        child: switch (_state) {
+          _PayState.form       => _buildForm(),
+          _PayState.processing => _buildProcessing(),
+          _PayState.success    => _buildSuccess(),
+          _PayState.failed     => _buildFailed(),
         },
       ),
     );
   }
 
   // ══════════════════════════════════════════════════════════════
-  // FORM STATE
+  // FORM
   // ══════════════════════════════════════════════════════════════
   Widget _buildForm() {
     return Column(
       children: [
-        // ── Header ──────────────────────────────────────────────
+        // Header
         Container(
           padding: const EdgeInsets.fromLTRB(8, 12, 20, 16),
           decoration: const BoxDecoration(
             color: Color(0xFF2D9E8A),
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+            borderRadius:
+                BorderRadius.vertical(bottom: Radius.circular(24)),
           ),
           child: Column(
             children: [
-              Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back, color: Colors.white),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                  const Text(
-                    'Secure Payment',
+              Row(children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back,
+                      color: Colors.white),
+                  onPressed: () => Navigator.pop(context),
+                ),
+                const Text('Secure Payment',
                     style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold)),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Row(children: [
-                      Icon(Icons.lock, color: Colors.white, size: 13),
-                      SizedBox(width: 4),
-                      Text('SSL Secured',
-                          style: TextStyle(
-                              color: Colors.white, fontSize: 11)),
-                    ]),
-                  ),
-                ],
-              ),
-
-              // Order summary bar
+                  child: const Row(children: [
+                    Icon(Icons.lock, color: Colors.white, size: 13),
+                    SizedBox(width: 4),
+                    Text('SSL Secured',
+                        style: TextStyle(
+                            color: Colors.white, fontSize: 11)),
+                  ]),
+                ),
+              ]),
+              // Order summary
               Container(
                 margin: const EdgeInsets.only(top: 8),
                 padding: const EdgeInsets.all(14),
@@ -296,40 +346,32 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
                   color: Colors.white.withOpacity(0.15),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Row(
-                  children: [
-                    const Text('🐈', style: TextStyle(fontSize: 28)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.listing.catName,
+                child: Row(children: [
+                  const Text('🐈', style: TextStyle(fontSize: 28)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.listing.catName,
                             style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                            ),
-                          ),
-                          Text(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15)),
+                        Text(
                             '${widget.listing.breed} • ${widget.listing.gender}',
                             style: const TextStyle(
-                                color: Colors.white70, fontSize: 12),
-                          ),
-                        ],
-                      ),
+                                color: Colors.white70,
+                                fontSize: 12)),
+                      ],
                     ),
-                    Text(
-                      '₹${_formatAmount(widget.listing.price)}',
+                  ),
+                  Text('₹${_fmt(widget.listing.price)}',
                       style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 20,
-                      ),
-                    ),
-                  ],
-                ),
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 20)),
+                ]),
               ),
             ],
           ),
@@ -343,25 +385,24 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ── Payment method tabs ────────────────────────
-                  _buildMethodTabs(),
+                  // Payment method tabs
+                  Row(children: [
+                    _methodTab('card', Icons.credit_card, 'Card'),
+                    const SizedBox(width: 10),
+                    _methodTab('upi', Icons.account_balance, 'UPI'),
+                  ]),
                   const SizedBox(height: 20),
 
-                  if (_selectedPaymentMethod == 'card') ...[
-                    // ── Animated card preview ──────────────────
+                  if (_method == 'card') ...[
                     _buildCardPreview(),
                     const SizedBox(height: 24),
-
-                    // ── Card fields ────────────────────────────
                     _buildCardFields(),
-                  ] else ...[
-                    // ── UPI ────────────────────────────────────
-                    _buildUpiSection(),
-                  ],
+                  ] else
+                    _buildUpi(),
 
                   const SizedBox(height: 28),
 
-                  // ── Pay button ─────────────────────────────────
+                  // Pay button
                   SizedBox(
                     width: double.infinity,
                     height: 56,
@@ -370,48 +411,42 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
                         backgroundColor: const Color(0xFF2D9E8A),
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16)),
+                            borderRadius:
+                                BorderRadius.circular(16)),
                         elevation: 4,
                       ),
-                      onPressed: _processPayment,
+                      onPressed: _pay,
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisAlignment:
+                            MainAxisAlignment.center,
                         children: [
                           const Icon(Icons.lock, size: 18),
                           const SizedBox(width: 8),
-                          Text(
-                            'Pay ₹${_formatAmount(widget.listing.price)}',
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                          Text('Pay ₹${_fmt(widget.listing.price)}',
+                              style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold)),
                         ],
                       ),
                     ),
                   ),
-
                   const SizedBox(height: 16),
-
-                  // ── Security badges ────────────────────────────
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _securityBadge(Icons.verified_user, '256-bit SSL'),
+                      _secBadge(Icons.verified_user, '256-bit SSL'),
                       const SizedBox(width: 16),
-                      _securityBadge(Icons.security, 'PCI DSS'),
+                      _secBadge(Icons.security, 'PCI DSS'),
                       const SizedBox(width: 16),
-                      _securityBadge(Icons.shield, 'Secure'),
+                      _secBadge(Icons.shield, 'Secure'),
                     ],
                   ),
-
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   Center(
-                    child: Text(
-                      '🔒 Demo mode — no real money charged',
-                      style: TextStyle(
-                          color: Colors.grey.shade500, fontSize: 12),
-                    ),
+                    child: Text('🔒 Demo mode — no real money charged',
+                        style: TextStyle(
+                            color: Colors.grey.shade500,
+                            fontSize: 12)),
                   ),
                 ],
               ),
@@ -422,37 +457,28 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
     );
   }
 
-  Widget _buildMethodTabs() {
-    return Row(children: [
-      _methodTab('card', Icons.credit_card, 'Card'),
-      const SizedBox(width: 10),
-      _methodTab('upi', Icons.account_balance, 'UPI'),
-    ]);
-  }
-
   Widget _methodTab(String key, IconData icon, String label) {
-    final selected = _selectedPaymentMethod == key;
+    final sel = _method == key;
     return Expanded(
       child: GestureDetector(
-        onTap: () => setState(() => _selectedPaymentMethod = key),
+        onTap: () => setState(() => _method = key),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(vertical: 14),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFF2D9E8A) : Colors.white,
+            color: sel ? const Color(0xFF2D9E8A) : Colors.white,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected
-                  ? const Color(0xFF2D9E8A)
-                  : Colors.grey.shade300,
-            ),
-            boxShadow: selected
+                color: sel
+                    ? const Color(0xFF2D9E8A)
+                    : Colors.grey.shade300),
+            boxShadow: sel
                 ? [
                     BoxShadow(
-                      color: const Color(0xFF2D9E8A).withOpacity(0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    )
+                        color: const Color(0xFF2D9E8A)
+                            .withOpacity(0.3),
+                        blurRadius: 8,
+                        offset: const Offset(0, 4))
                   ]
                 : [],
           ),
@@ -460,17 +486,14 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon,
-                  color: selected ? Colors.white : Colors.grey,
+                  color: sel ? Colors.white : Colors.grey,
                   size: 20),
               const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected ? Colors.white : Colors.grey,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
-              ),
+              Text(label,
+                  style: TextStyle(
+                      color: sel ? Colors.white : Colors.grey,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14)),
             ],
           ),
         ),
@@ -478,316 +501,212 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
     );
   }
 
-  // ── Animated card preview (flips to show CVV on back) ─────────
+  // ── Animated card preview ────────────────────────────────────
   Widget _buildCardPreview() {
     return AnimatedBuilder(
-      animation: _cardFlip,
-      builder: (context, child) {
-        final angle = _cardFlip.value * 3.14159;
-        final showFront = angle < 1.5708; // pi/2
-
+      animation: _flip,
+      builder: (_, __) {
+        final angle = _flip.value * 3.14159;
+        final front = angle < 1.5708;
         return Transform(
           transform: Matrix4.identity()
             ..setEntry(3, 2, 0.001)
             ..rotateY(angle),
           alignment: Alignment.center,
-          child: showFront ? _cardFront() : _cardBack(),
+          child: front ? _cardFront() : _cardBack(),
         );
       },
     );
   }
 
-  Widget _cardFront() {
-    return Container(
-      width: double.infinity,
-      height: 190,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            const Color(0xFF1A3C5E),
-            const Color(0xFF2D9E8A),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF2D9E8A).withOpacity(0.4),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          // Background pattern circles
-          Positioned(
-            top: -30, right: -30,
-            child: Container(
-              width: 160,
-              height: 160,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withOpacity(0.07),
-              ),
+  Widget _cardFront() => AnimatedBuilder(
+        animation: _cardNameCtrl,
+        builder: (_, __) => Container(
+          height: 200,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                const Color(0xFF2D9E8A),
+                _networkColor.withOpacity(0.8)
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                  color: const Color(0xFF2D9E8A).withOpacity(0.4),
+                  blurRadius: 20,
+                  offset: const Offset(0, 10))
+            ],
           ),
-          Positioned(
-            bottom: -40, left: -20,
-            child: Container(
-              width: 180,
-              height: 180,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withOpacity(0.05),
-              ),
-            ),
-          ),
-
-          Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // Chip
-                    Container(
-                      width: 44,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFD4AF37),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Center(
-                        child: Icon(Icons.credit_card,
-                            color: Colors.brown, size: 18),
-                      ),
-                    ),
-                    // Network badge
-                    if (_cardNetwork.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          _cardNetwork,
-                          style: const TextStyle(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('🐾 Paw Friend Pay',
+                      style: TextStyle(
+                          color: Colors.white70, fontSize: 12)),
+                  if (_cardNetwork.isNotEmpty)
+                    Text(_cardNetwork,
+                        style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            letterSpacing: 1,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-
-                const Spacer(),
-
-                // Card number
-                Text(
-                  _displayCard,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    letterSpacing: 3,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'CARD HOLDER',
+                            fontSize: 14)),
+                ],
+              ),
+              const Spacer(),
+              AnimatedBuilder(
+                animation: _cardNumberCtrl,
+                builder: (_, __) => Text(_displayCard,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 2)),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment:
+                    MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('CARD HOLDER',
                           style: TextStyle(
-                            color: Colors.white.withOpacity(0.6),
-                            fontSize: 9,
-                            letterSpacing: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _cardNameCtrl.text.isEmpty
-                              ? 'YOUR NAME'
-                              : _cardNameCtrl.text.toUpperCase(),
-                          style: const TextStyle(
+                              color: Colors.white60, fontSize: 9)),
+                      Text(
+                        _cardNameCtrl.text.isEmpty
+                            ? 'YOUR NAME'
+                            : _cardNameCtrl.text.toUpperCase(),
+                        style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'EXPIRES',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('EXPIRES',
                           style: TextStyle(
-                            color: Colors.white.withOpacity(0.6),
-                            fontSize: 9,
-                            letterSpacing: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
+                              color: Colors.white60, fontSize: 9)),
+                      AnimatedBuilder(
+                        animation: _expiryCtrl,
+                        builder: (_, __) => Text(
                           _expiryCtrl.text.isEmpty
                               ? 'MM/YY'
                               : _expiryCtrl.text,
                           style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _cardBack() {
-    return Transform(
-      transform: Matrix4.identity()..rotateY(3.14159),
-      alignment: Alignment.center,
-      child: Container(
-        width: double.infinity,
-        height: 190,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF1A3C5E), Color(0xFF2D9E8A)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF2D9E8A).withOpacity(0.4),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            const SizedBox(height: 28),
-            // Magnetic stripe
-            Container(
-              height: 44,
-              color: Colors.black87,
-            ),
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      height: 36,
-                      color: Colors.white.withOpacity(0.3),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Container(
-                    width: 60,
-                    height: 36,
-                    color: Colors.white,
-                    child: Center(
-                      child: Text(
-                        _cvvCtrl.text.isEmpty
-                            ? '•••'
-                            : _cvvCtrl.text,
-                        style: const TextStyle(
-                          color: Colors.black,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          letterSpacing: 3,
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'CVV',
-              style: TextStyle(
-                color: Colors.white.withOpacity(0.6),
-                fontSize: 11,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCardFields() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _fieldLabel('Card Number'),
-        TextFormField(
-          controller: _cardNumberCtrl,
-          keyboardType: TextInputType.number,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            _CardNumberFormatter(),
-          ],
-          maxLength: 19, // 16 digits + 3 spaces
-          decoration: _inputDec(
-            hint: '1234 5678 9012 3456',
-            icon: Icons.credit_card,
-            counter: false,
+            ],
           ),
-          onChanged: (_) => setState(() {}),
-          validator: (v) {
-            final digits = (v ?? '').replaceAll(' ', '');
-            if (digits.length < 16) return 'Enter valid 16-digit card number';
-            return null;
-          },
         ),
-        const SizedBox(height: 14),
+      );
 
-        _fieldLabel('Cardholder Name'),
-        TextFormField(
-          controller: _cardNameCtrl,
-          textCapitalization: TextCapitalization.characters,
-          decoration: _inputDec(
-            hint: 'Name as on card',
-            icon: Icons.person_outline,
+  Widget _cardBack() => Transform(
+        transform: Matrix4.identity()..rotateY(3.14159),
+        alignment: Alignment.center,
+        child: Container(
+          height: 200,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF1a6b5e), Color(0xFF2D9E8A)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(20),
           ),
-          onChanged: (_) => setState(() {}),
-          validator: (v) =>
-              (v == null || v.trim().isEmpty) ? 'Enter cardholder name' : null,
+          child: Column(children: [
+            const SizedBox(height: 30),
+            Container(height: 40, color: Colors.black54),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Row(children: [
+                Expanded(
+                  child: Container(
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.only(right: 12),
+                    child: AnimatedBuilder(
+                      animation: _cvvCtrl,
+                      builder: (_, __) => Text(
+                        _cvvCtrl.text.isEmpty
+                            ? '•••'
+                            : '•' * _cvvCtrl.text.length,
+                        style: const TextStyle(
+                            fontSize: 18, letterSpacing: 4),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Text('CVV',
+                    style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold)),
+              ]),
+            ),
+          ]),
         ),
-        const SizedBox(height: 14),
+      );
 
-        Row(
-          children: [
+  Widget _buildCardFields() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _label('Card Number'),
+          TextFormField(
+            controller: _cardNumberCtrl,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              _CardFormatter(),
+            ],
+            decoration:
+                _dec(hint: '1234 5678 9012 3456', icon: Icons.credit_card),
+            validator: (v) =>
+                v == null || v.replaceAll(' ', '').length < 16
+                    ? 'Enter a valid 16-digit card number'
+                    : null,
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 14),
+          _label('Card Holder Name'),
+          TextFormField(
+            controller: _cardNameCtrl,
+            textCapitalization: TextCapitalization.characters,
+            decoration: _dec(hint: 'JOHN DOE', icon: Icons.person),
+            validator: (v) => v == null || v.isEmpty
+                ? 'Enter card holder name'
+                : null,
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 14),
+          Row(children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _fieldLabel('Expiry'),
+                  _label('Expiry (MM/YY)'),
                   TextFormField(
                     controller: _expiryCtrl,
                     keyboardType: TextInputType.number,
@@ -795,19 +714,13 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
                       FilteringTextInputFormatter.digitsOnly,
                       _ExpiryFormatter(),
                     ],
-                    maxLength: 5,
-                    decoration: _inputDec(
-                      hint: 'MM/YY',
-                      icon: Icons.calendar_today,
-                      counter: false,
-                    ),
+                    decoration:
+                        _dec(hint: 'MM/YY', icon: Icons.date_range),
+                    validator: (v) =>
+                        v == null || v.length < 5
+                            ? 'Enter valid expiry'
+                            : null,
                     onChanged: (_) => setState(() {}),
-                    validator: (v) {
-                      if (v == null || v.length < 5) {
-                        return 'Invalid expiry';
-                      }
-                      return null;
-                    },
                   ),
                 ],
               ),
@@ -817,36 +730,18 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _fieldLabel('CVV'),
+                  _label('CVV'),
                   TextFormField(
                     controller: _cvvCtrl,
                     keyboardType: TextInputType.number,
                     obscureText: _obscureCvv,
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(4),
                     ],
-                    maxLength: 3,
-                    decoration: InputDecoration(
-                      hintText: '•••',
+                    decoration: _dec(hint: '•••', icon: Icons.lock)
+                        .copyWith(
                       counterText: '',
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide:
-                            BorderSide(color: Colors.grey.shade300),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(
-                            color: Color(0xFF2D9E8A), width: 2),
-                      ),
-                      prefixIcon: const Icon(Icons.lock_outline,
-                          color: Color(0xFF2D9E8A)),
                       suffixIcon: IconButton(
                         icon: Icon(
                           _obscureCvv
@@ -855,366 +750,314 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
                           size: 18,
                           color: Colors.grey,
                         ),
-                        onPressed: () =>
-                            setState(() => _obscureCvv = !_obscureCvv),
+                        onPressed: () => setState(
+                            () => _obscureCvv = !_obscureCvv),
                       ),
                     ),
+                    validator: (v) =>
+                        v == null || v.length < 3 ? 'Enter CVV' : null,
                     onChanged: (_) => setState(() {}),
-                    validator: (v) {
-                      if (v == null || v.length < 3) return 'Invalid CVV';
-                      return null;
-                    },
                   ),
                 ],
               ),
             ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildUpiSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // UPI apps row
-        const Text('Popular UPI Apps',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            _upiAppTile('GPay', '🟢'),
-            _upiAppTile('PhonePe', '🟣'),
-            _upiAppTile('Paytm', '🔵'),
-            _upiAppTile('BHIM', '🟠'),
-          ],
-        ),
-        const SizedBox(height: 20),
-
-        _fieldLabel('UPI ID'),
-        TextField(
-          controller: _upiCtrl,
-          keyboardType: TextInputType.emailAddress,
-          decoration: _inputDec(
-            hint: 'yourname@upi',
-            icon: Icons.account_balance,
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.blue.shade50,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.blue.shade200),
-          ),
-          child: Row(children: [
-            Icon(Icons.info_outline, color: Colors.blue.shade700, size: 18),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Enter your UPI ID (e.g. name@okaxis, name@paytm)',
-                style: TextStyle(
-                    color: Colors.blue.shade800, fontSize: 12),
-              ),
-            ),
           ]),
-        ),
-      ],
-    );
-  }
+        ],
+      );
 
-  Widget _upiAppTile(String name, String emoji) {
-    return Column(children: [
-      Container(
-        width: 56,
-        height: 56,
+  Widget _buildUpi() => Container(
+        padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.grey.shade200),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
         ),
-        child: Center(
-            child: Text(emoji, style: const TextStyle(fontSize: 28))),
-      ),
-      const SizedBox(height: 6),
-      Text(name,
-          style: const TextStyle(fontSize: 11, color: Colors.grey)),
-    ]);
-  }
-
-  // ══════════════════════════════════════════════════════════════
-  // PROCESSING STATE
-  // ══════════════════════════════════════════════════════════════
-  Widget _buildProcessing() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // Pulsing logo circle
-          ScaleTransition(
-            scale: _pulse,
-            child: Container(
-              width: 120,
-              height: 120,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFF2D9E8A).withOpacity(0.1),
-                border: Border.all(
-                    color: const Color(0xFF2D9E8A), width: 2),
-              ),
-              child: const Center(
-                child: Text('🐈', style: TextStyle(fontSize: 48)),
-              ),
-            ),
-          ),
-          const SizedBox(height: 32),
-
-          const Text(
-            'Processing Payment...',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-            ),
+        child: Column(children: [
+          const Text('🏦', style: TextStyle(fontSize: 48)),
+          const SizedBox(height: 12),
+          const Text('Pay via UPI',
+              style: TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 18)),
+          const SizedBox(height: 6),
+          Text('Enter your UPI ID to complete payment',
+              style: TextStyle(
+                  color: Colors.grey.shade600, fontSize: 13)),
+          const SizedBox(height: 20),
+          _label('UPI ID'),
+          TextField(
+            controller: _upiCtrl,
+            keyboardType: TextInputType.emailAddress,
+            decoration: _dec(
+                hint: 'yourname@upi',
+                icon: Icons.account_balance_wallet),
           ),
           const SizedBox(height: 12),
-          Text(
-            'Please do not close or refresh',
-            style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+          Wrap(
+            spacing: 8,
+            children: ['@okaxis', '@paytm', '@ybl', '@okhdfcbank']
+                .map((s) => ActionChip(
+                      label: Text(s,
+                          style: const TextStyle(fontSize: 12)),
+                      onPressed: () {
+                        final pre =
+                            _upiCtrl.text.split('@').first;
+                        _upiCtrl.text = '$pre$s';
+                      },
+                      backgroundColor: const Color(0xFF2D9E8A)
+                          .withOpacity(0.1),
+                    ))
+                .toList(),
           ),
-          const SizedBox(height: 32),
-
-          // Animated progress steps
-          _ProcessingSteps(),
-        ],
-      ),
-    );
-  }
+        ]),
+      );
 
   // ══════════════════════════════════════════════════════════════
-  // SUCCESS STATE
+  // PROCESSING
   // ══════════════════════════════════════════════════════════════
-  Widget _buildSuccess() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: FadeTransition(
-          opacity: _successFade,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Success circle
-              ScaleTransition(
-                scale: _successScale,
-                child: Container(
-                  width: 120,
-                  height: 120,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(0xFF2D9E8A),
-                  ),
-                  child: const Icon(
-                    Icons.check_rounded,
-                    color: Colors.white,
-                    size: 64,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 28),
-
-              const Text(
-                'Payment Successful! 🎉',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-
-              Text(
-                '₹${_formatAmount(widget.listing.price)} paid for ${widget.listing.catName}',
-                style: TextStyle(
-                    color: Colors.grey.shade600, fontSize: 15),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'The seller ${widget.listing.sellerName} will contact you soon.',
-                style: TextStyle(
-                    color: Colors.grey.shade500, fontSize: 13),
-                textAlign: TextAlign.center,
-              ),
-
-              const SizedBox(height: 28),
-
-              // Transaction card
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
+  Widget _buildProcessing() => Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            ScaleTransition(
+              scale: _pulse,
+              child: Container(
+                width: 100,
+                height: 100,
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.grey.shade200),
+                  color:
+                      const Color(0xFF2D9E8A).withOpacity(0.1),
+                  shape: BoxShape.circle,
                 ),
-                child: Column(children: [
-                  _txnRow('Cat', widget.listing.catName),
-                  const Divider(height: 20),
-                  _txnRow('Breed', widget.listing.breed),
-                  const Divider(height: 20),
-                  _txnRow('Amount',
-                      '₹${_formatAmount(widget.listing.price)}'),
-                  const Divider(height: 20),
-                  _txnRow('Method',
-                      _selectedPaymentMethod == 'card' ? 'Card' : 'UPI'),
-                  const Divider(height: 20),
-                  _txnRow('Status', '✅ Paid'),
-                  const Divider(height: 20),
-                  _txnRow('Date',
-                      DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now())),
-                ]),
-              ),
-
-              const SizedBox(height: 28),
-
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2D9E8A),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
-                  onPressed: () {
-                    // Pop back to marketplace (pop 2 screens: payment + buy form)
-                    Navigator.of(context)
-                      ..pop()
-                      ..pop()
-                      ..pop();
-                  },
-                  child: const Text('Back to Marketplace',
-                      style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold)),
+                child: const Center(
+                  child: CircularProgressIndicator(
+                      color: Color(0xFF2D9E8A), strokeWidth: 4),
                 ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 32),
+            const Text('Processing Payment…',
+                style: TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text('Please do not close the app',
+                style: TextStyle(
+                    color: Colors.grey.shade600, fontSize: 14)),
+            const SizedBox(height: 32),
+            _ProcessingSteps(),
+          ],
         ),
-      ),
-    );
-  }
+      );
 
   // ══════════════════════════════════════════════════════════════
-  // FAILED STATE
+  // SUCCESS
   // ══════════════════════════════════════════════════════════════
-  Widget _buildFailed() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: FadeTransition(
-          opacity: _successFade,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              ScaleTransition(
-                scale: _successScale,
-                child: Container(
-                  width: 120,
-                  height: 120,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.red,
+  Widget _buildSuccess() => FadeTransition(
+        opacity: _resultFade,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ScaleTransition(
+                  scale: _resultScale,
+                  child: Container(
+                    width: 110,
+                    height: 110,
+                    decoration: const BoxDecoration(
+                        color: Color(0xFF2D9E8A),
+                        shape: BoxShape.circle),
+                    child: const Icon(Icons.check_rounded,
+                        color: Colors.white, size: 60),
                   ),
-                  child: const Icon(
-                    Icons.close_rounded,
+                ),
+                const SizedBox(height: 24),
+                const Text('Payment Successful! 🎉',
+                    style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Text(
+                  '${widget.listing.catName} is now yours!\nEnjoy your new companion 🐾',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: Colors.grey.shade600, fontSize: 14),
+                ),
+                const SizedBox(height: 32),
+
+                // Summary card
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
                     color: Colors.white,
-                    size: 64,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                          color: Colors.black.withOpacity(0.06),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4))
+                    ],
+                  ),
+                  child: Column(children: [
+                    _txnRow('Cat',
+                        '${widget.listing.catName} (${widget.listing.breed})'),
+                    const Divider(height: 20),
+                    _txnRow('Amount',
+                        '₹${_fmt(widget.listing.price)}'),
+                    const SizedBox(height: 8),
+                    _txnRow('Seller',
+                        widget.listing.sellerName),
+                    const SizedBox(height: 8),
+                    _txnRow('Method',
+                        _method == 'card' ? 'Card' : 'UPI'),
+                    const SizedBox(height: 8),
+                    _txnRow(
+                        'Date',
+                        DateFormat('MMM d, y • h:mm a')
+                            .format(DateTime.now())),
+                  ]),
+                ),
+
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                        color: Colors.orange.shade200),
+                  ),
+                  child: Row(children: [
+                    Icon(Icons.info_outline,
+                        color: Colors.orange.shade700, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                          'This is a demo transaction. No real money was charged.',
+                          style: TextStyle(
+                              color: Colors.orange.shade800,
+                              fontSize: 12)),
+                    ),
+                  ]),
+                ),
+
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF2D9E8A),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(14)),
+                    ),
+                    onPressed: () {
+                      // Pop back to MyRequestsScreen
+                      Navigator.of(context)
+                        ..pop()  // payment screen
+                        ..pop(); // my requests screen refresh
+                    },
+                    child: const Text('Done',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold)),
                   ),
                 ),
-              ),
-              const SizedBox(height: 28),
-
-              const Text(
-                'Payment Failed',
-                style: TextStyle(
-                    fontSize: 24, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Something went wrong. Please try again.',
-                style: TextStyle(
-                    color: Colors.grey.shade600, fontSize: 15),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 32),
-
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2D9E8A),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
-                  onPressed: () => setState(() {
-                    _paymentState = _PaymentState.form;
-                    _successController.reset();
-                  }),
-                  child: const Text('Try Again',
-                      style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold)),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel',
-                    style: TextStyle(color: Colors.grey)),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
-    );
-  }
+      );
 
-  // ── Helpers ───────────────────────────────────────────────────
-  Widget _fieldLabel(String text) => Padding(
+  // ══════════════════════════════════════════════════════════════
+  // FAILED
+  // ══════════════════════════════════════════════════════════════
+  Widget _buildFailed() => FadeTransition(
+        opacity: _resultFade,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ScaleTransition(
+                  scale: _resultScale,
+                  child: Container(
+                    width: 110,
+                    height: 110,
+                    decoration: const BoxDecoration(
+                        color: Colors.red, shape: BoxShape.circle),
+                    child: const Icon(Icons.close_rounded,
+                        color: Colors.white, size: 60),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                const Text('Payment Failed',
+                    style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Text('Something went wrong. Please try again.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: Colors.grey.shade600,
+                        fontSize: 14)),
+                const SizedBox(height: 32),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF2D9E8A),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(14)),
+                    ),
+                    onPressed: () {
+                      _resultCtrl.reset();
+                      setState(() => _state = _PayState.form);
+                    },
+                    child: const Text('Try Again',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel',
+                      style: TextStyle(color: Colors.grey)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  // ── Shared helpers ───────────────────────────────────────────
+  Widget _label(String t) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Text(text,
+        child: Text(t,
             style: const TextStyle(
                 fontWeight: FontWeight.w600, fontSize: 13)),
       );
 
-  InputDecoration _inputDec({
-    required String hint,
-    required IconData icon,
-    bool counter = true,
-  }) =>
+  InputDecoration _dec(
+          {required String hint, required IconData icon}) =>
       InputDecoration(
         hintText: hint,
-        counterText: counter ? null : '',
         filled: true,
         fillColor: Colors.white,
-        prefixIcon: Icon(icon, color: const Color(0xFF2D9E8A), size: 20),
+        prefixIcon:
+            Icon(icon, color: const Color(0xFF2D9E8A), size: 20),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: Colors.grey.shade300),
@@ -1230,12 +1073,13 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
         ),
       );
 
-  Widget _securityBadge(IconData icon, String label) => Row(children: [
+  Widget _secBadge(IconData icon, String label) =>
+      Row(children: [
         Icon(icon, size: 14, color: Colors.grey.shade500),
         const SizedBox(width: 4),
         Text(label,
-            style:
-                TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+            style: TextStyle(
+                fontSize: 11, color: Colors.grey.shade500)),
       ]);
 
   Widget _txnRow(String label, String value) => Row(
@@ -1244,47 +1088,45 @@ class _MockPaymentScreenState extends State<MockPaymentScreen>
           Text(label,
               style: const TextStyle(
                   color: Colors.grey, fontSize: 13)),
-          Text(value,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 13)),
+          Flexible(
+            child: Text(value,
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w600, fontSize: 13)),
+          ),
         ],
       );
 
-  String _formatAmount(double amount) {
-    if (amount >= 100000) {
-      return '${(amount / 100000).toStringAsFixed(1)}L';
-    } else if (amount >= 1000) {
-      final str = amount.toStringAsFixed(0);
-      // Indian format: 1,00,000
-      if (str.length <= 3) return str;
-      final last3 = str.substring(str.length - 3);
-      final rest = str.substring(0, str.length - 3);
-      final buf = StringBuffer();
-      for (int i = 0; i < rest.length; i++) {
-        if (i > 0 && (rest.length - i) % 2 == 0) buf.write(',');
-        buf.write(rest[i]);
-      }
-      return '${buf.toString()},$last3';
+  String _fmt(double p) {
+    if (p >= 100000) return '${(p / 100000).toStringAsFixed(1)}L';
+    final s = p.toStringAsFixed(0);
+    if (s.length <= 3) return s;
+    final last3 = s.substring(s.length - 3);
+    final rest = s.substring(0, s.length - 3);
+    final buf = StringBuffer();
+    for (int i = 0; i < rest.length; i++) {
+      if (i > 0 && (rest.length - i) % 2 == 0) buf.write(',');
+      buf.write(rest[i]);
     }
-    return amount.toStringAsFixed(0);
+    return '${buf.toString()},$last3';
   }
 }
 
-// ── Processing steps widget ────────────────────────────────────
+// ── Processing steps ─────────────────────────────────────────────
 class _ProcessingSteps extends StatefulWidget {
   @override
   State<_ProcessingSteps> createState() => _ProcessingStepsState();
 }
 
 class _ProcessingStepsState extends State<_ProcessingSteps> {
-  int _currentStep = 0;
+  int _step = 0;
   Timer? _timer;
 
   final _steps = [
-    'Verifying card details...',
-    'Connecting to bank...',
-    'Authorizing payment...',
-    'Completing transaction...',
+    'Verifying payment details…',
+    'Connecting to bank…',
+    'Authorizing payment…',
+    'Completing transaction…',
   ];
 
   @override
@@ -1293,7 +1135,7 @@ class _ProcessingStepsState extends State<_ProcessingSteps> {
     _timer = Timer.periodic(const Duration(milliseconds: 700), (t) {
       if (!mounted) return;
       setState(() {
-        if (_currentStep < _steps.length - 1) _currentStep++;
+        if (_step < _steps.length - 1) _step++;
       });
     });
   }
@@ -1305,111 +1147,102 @@ class _ProcessingStepsState extends State<_ProcessingSteps> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 260,
-      child: Column(
-        children: List.generate(_steps.length, (i) {
-          final done = i < _currentStep;
-          final active = i == _currentStep;
-          return AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.symmetric(
-                horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: done
-                  ? const Color(0xFF2D9E8A).withOpacity(0.1)
-                  : active
-                      ? Colors.white
-                      : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
+  Widget build(BuildContext context) => SizedBox(
+        width: 260,
+        child: Column(
+          children: List.generate(_steps.length, (i) {
+            final done   = i < _step;
+            final active = i == _step;
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
                 color: done
-                    ? const Color(0xFF2D9E8A)
+                    ? const Color(0xFF2D9E8A).withOpacity(0.1)
                     : active
-                        ? Colors.grey.shade300
+                        ? Colors.white
                         : Colors.transparent,
-              ),
-            ),
-            child: Row(children: [
-              SizedBox(
-                width: 20,
-                height: 20,
-                child: done
-                    ? const Icon(Icons.check_circle,
-                        color: Color(0xFF2D9E8A), size: 20)
-                    : active
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Color(0xFF2D9E8A),
-                            ),
-                          )
-                        : Icon(Icons.circle_outlined,
-                            color: Colors.grey.shade300, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                _steps[i],
-                style: TextStyle(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
                   color: done
                       ? const Color(0xFF2D9E8A)
                       : active
-                          ? Colors.black87
-                          : Colors.grey.shade400,
-                  fontSize: 13,
-                  fontWeight:
-                      active ? FontWeight.w600 : FontWeight.normal,
+                          ? Colors.grey.shade300
+                          : Colors.transparent,
                 ),
               ),
-            ]),
-          );
-        }),
-      ),
-    );
-  }
+              child: Row(children: [
+                SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: done
+                      ? const Icon(Icons.check_circle,
+                          color: Color(0xFF2D9E8A), size: 20)
+                      : active
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xFF2D9E8A)))
+                          : Icon(Icons.circle_outlined,
+                              color: Colors.grey.shade300,
+                              size: 20),
+                ),
+                const SizedBox(width: 12),
+                Text(_steps[i],
+                    style: TextStyle(
+                      color: done
+                          ? const Color(0xFF2D9E8A)
+                          : active
+                              ? Colors.black87
+                              : Colors.grey.shade400,
+                      fontSize: 13,
+                      fontWeight: active
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    )),
+              ]),
+            );
+          }),
+        ),
+      );
 }
 
-// ── Payment state enum ─────────────────────────────────────────
-enum _PaymentState { form, processing, success, failed }
+enum _PayState { form, processing, success, failed }
 
-// ── Card number formatter (adds spaces every 4 digits) ─────────
-class _CardNumberFormatter extends TextInputFormatter {
+class _CardFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
       TextEditingValue old, TextEditingValue next) {
     final digits = next.text.replaceAll(' ', '');
-    final buffer = StringBuffer();
+    final buf = StringBuffer();
     for (int i = 0; i < digits.length && i < 16; i++) {
-      if (i > 0 && i % 4 == 0) buffer.write(' ');
-      buffer.write(digits[i]);
+      if (i > 0 && i % 4 == 0) buf.write(' ');
+      buf.write(digits[i]);
     }
-    final str = buffer.toString();
+    final s = buf.toString();
     return TextEditingValue(
-      text: str,
-      selection: TextSelection.collapsed(offset: str.length),
-    );
+        text: s,
+        selection: TextSelection.collapsed(offset: s.length));
   }
 }
 
-// ── Expiry formatter (MM/YY) ───────────────────────────────────
 class _ExpiryFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
       TextEditingValue old, TextEditingValue next) {
     final digits = next.text.replaceAll('/', '');
-    final buffer = StringBuffer();
+    final buf = StringBuffer();
     for (int i = 0; i < digits.length && i < 4; i++) {
-      if (i == 2) buffer.write('/');
-      buffer.write(digits[i]);
+      if (i == 2) buf.write('/');
+      buf.write(digits[i]);
     }
-    final str = buffer.toString();
+    final s = buf.toString();
     return TextEditingValue(
-      text: str,
-      selection: TextSelection.collapsed(offset: str.length),
-    );
+        text: s,
+        selection: TextSelection.collapsed(offset: s.length));
   }
 }

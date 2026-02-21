@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../../services/auth_service.dart';
 import '../../screens/admin/admin_panel.dart';
 import '../../screens/vet/vet_dashboard.dart';
@@ -38,15 +39,15 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     setState(() => _loading = true);
-    
+
     try {
       final auth = context.read<AuthService>();
       final user = await auth.signIn(_emailCtrl.text.trim(), _passCtrl.text);
-      
+
       setState(() => _loading = false);
 
       if (!mounted) return;
-      
+
       if (user == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Invalid email or password')));
@@ -62,8 +63,6 @@ class _LoginScreenState extends State<LoginScreen> {
         dest = OwnerDashboard(userId: user.uid, userName: user.name);
       }
 
-      // FIXED: Use pushReplacement instead of pushAndRemoveUntil
-      // This prevents black screen when user presses back
       Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => dest));
     } catch (e) {
@@ -72,6 +71,160 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error: ${e.toString()}')));
     }
+  }
+
+  /// Shows a dialog asking for the user's email, then sends a
+  /// Firebase password-reset email.
+  Future<void> _showForgotPasswordDialog() async {
+    final resetEmailCtrl = TextEditingController(text: _emailCtrl.text.trim());
+    bool sending = false;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: !sending,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              title: const Row(
+                children: [
+                  Icon(Icons.lock_reset, color: Color(0xFF2D9E8A)),
+                  SizedBox(width: 10),
+                  Text('Reset Password',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Enter your registered email address and we\'ll send you a link to reset your password.',
+                    style: TextStyle(color: Colors.grey, fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: resetEmailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: InputDecoration(
+                      labelText: 'Email',
+                      hintText: 'you@example.com',
+                      prefixIcon:
+                          const Icon(Icons.email_outlined, color: Color(0xFF2D9E8A)),
+                      filled: true,
+                      fillColor: const Color(0xFFE8F0EE),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(
+                            color: Color(0xFF2D9E8A), width: 2),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: sending ? null : () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel',
+                      style: TextStyle(color: Colors.grey)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2D9E8A),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: sending
+                      ? null
+                      : () async {
+                          final email = resetEmailCtrl.text.trim();
+                          if (email.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('Please enter your email')));
+                            return;
+                          }
+                          if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(email)) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('Please enter a valid email')));
+                            return;
+                          }
+
+                          setDialogState(() => sending = true);
+
+                          try {
+                            await FirebaseAuth.instance
+                                .sendPasswordResetEmail(email: email);
+
+                            if (!ctx.mounted) return;
+                            Navigator.pop(dialogContext);
+
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                    'Password reset email sent to $email ✅'),
+                                backgroundColor: const Color(0xFF2D9E8A),
+                                duration: const Duration(seconds: 4),
+                              ),
+                            );
+                          } on FirebaseAuthException catch (e) {
+                            setDialogState(() => sending = false);
+                            String msg;
+                            switch (e.code) {
+                              case 'user-not-found':
+                                msg = 'No account found with this email.';
+                                break;
+                              case 'invalid-email':
+                                msg = 'Please enter a valid email address.';
+                                break;
+                              case 'too-many-requests':
+                                msg = 'Too many attempts. Please try again later.';
+                                break;
+                              default:
+                                msg = 'Error: ${e.message}';
+                            }
+                            if (!ctx.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                  content: Text(msg),
+                                  backgroundColor: Colors.red),
+                            );
+                          } catch (e) {
+                            setDialogState(() => sending = false);
+                            if (!ctx.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                  content: Text('Error: ${e.toString()}'),
+                                  backgroundColor: Colors.red),
+                            );
+                          }
+                        },
+                  child: sending
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              color: Colors.white, strokeWidth: 2))
+                      : const Text('Send Reset Link'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    resetEmailCtrl.dispose();
   }
 
   @override
@@ -115,7 +268,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Text(
                   'Paw Friend',
                   style: TextStyle(
-                    fontSize: 28, fontWeight: FontWeight.bold),
+                      fontSize: 28, fontWeight: FontWeight.bold),
                 ),
               ]),
               const SizedBox(height: 20),
@@ -206,7 +359,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 14),
 
-              // Password Field - FIXED: Proper password bullets
+              // Password Field
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Text('Password',
@@ -256,14 +409,9 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 12),
 
+              // ── FIXED: Forgot Password now opens a real reset dialog ──
               TextButton(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Password reset coming soon!'),
-                    ),
-                  );
-                },
+                onPressed: _showForgotPasswordDialog,
                 child: const Text('Forgot Password?',
                     style: TextStyle(
                         color: Color(0xFF2D9E8A),
